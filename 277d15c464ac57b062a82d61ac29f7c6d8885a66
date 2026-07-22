@@ -1,0 +1,79 @@
+.gitignore
+  s_9fe4051201365a::t_1d3bb0397538a0 14
+.npmrc
+  s_9fe4051201365a::t_cacb5c67ec7936 1
+apps/api/package.json
+  s_9fe4051201365a::t_1b88270afac209 10
+apps/api/src/do/grading-pool.ts
+  s_9fe4051201365a::t_f7b462fd5d0f9b 8,104-126
+apps/api/src/do/grading-state.ts
+  s_9fe4051201365a::t_34e44cedf353b1 51-58,291-364
+apps/api/src/do/progress.ts
+  s_9fe4051201365a::t_05954ce6700f48 137-148
+apps/api/src/ingestion/images.ts
+  s_9fe4051201365a::t_c6d8b570997a78 1-124
+apps/api/src/observability/index.ts
+  s_9fe4051201365a::t_9c9644f39c9efe 34-36
+apps/api/src/observability/logpush.ts
+  s_9fe4051201365a::t_88875c8ee5e3da 1-80
+apps/api/src/queues/index.ts
+  s_9fe4051201365a::t_40ccfa9b58aec1 2,7-49,53-56,58-60,63-70
+apps/api/src/services/delivery/email.ts
+  s_9fe4051201365a::t_0b4ddfe933876f 2,4-80
+apps/api/src/services/delivery/index.ts
+  s_9fe4051201365a::t_880ce431787ac6 3-10,12
+apps/api/src/services/delivery/results-cache.ts
+  s_9fe4051201365a::t_ce2a581a644ba0 1-60
+apps/api/src/services/delivery/turnstile.ts
+  s_9fe4051201365a::t_7ddd45b476d5f1 3-5,12-21,30-32,39-61
+apps/api/src/services/integrity.ts
+  s_9fe4051201365a::t_1d05059f9320b9 4-7,16-21,28,40-142
+apps/api/src/services/ocr.ts
+  s_9fe4051201365a::t_05690f8c439317 9-12,23-24,44-50,52-58,64-72,74-82,85-94,96
+apps/api/src/workflows/ingestion.ts
+  s_9fe4051201365a::t_a7c7369a977e92 4,11,14-25,28-34,41-70,72-134,140-141,145-146,148-170,173-184,186,188-208,210-220,222-224,227-229,231-242
+apps/api/src/workflows/publication.ts
+  s_9fe4051201365a::t_2e9ee5f8378bcd 1-188
+apps/api/src/workflows/publish.ts
+  s_9fe4051201365a::t_9b8122c6320e20 6-21,27-51,59-60,63-66,71,74-83,86-94,97-117,119-122,124-147,149,152-157,160-220,227
+apps/api/test/grading-state.test.ts
+  s_9fe4051201365a::t_cca672393e208d 6,8,11-32,95-142
+apps/api/test/ingestion-images.test.ts
+  s_9fe4051201365a::t_df68d5b87b6422 1-43
+apps/api/test/publication.test.ts
+  s_9fe4051201365a::t_fd9e881c798adf 1-115
+apps/api/test/queues.test.ts
+  s_9fe4051201365a::t_8d0016b673c0c4 1-102
+db/seed.ts
+  s_9fe4051201365a::t_2e34908bac89cb 5
+demo/PRODUCT_WALL.md
+  s_9fe4051201365a::t_ba6009cafc51c1 1-46
+demo/SCRIPT.md
+  s_9fe4051201365a::t_c868cfdcd4b063 1-36
+infra/README.md
+  s_9fe4051201365a::t_91de1415683838 1-53
+infra/config-products.md
+  s_9fe4051201365a::t_bd428984b770c2 1-55
+infra/provision.sh
+  s_9fe4051201365a::t_30bf9d8e7d67dc 1-122
+infra/resource-ids.env.example
+  s_9fe4051201365a::t_df62980ad97c25 1-11
+pnpm-lock.yaml
+  s_9fe4051201365a::t_19bc2cd82c49b4 20-22,232,247,250-253,255,264,270,276,282,288,294,969-973,1157-1159,1201-1203,1242-1253,1258-1309,1315-1318,1327-1329,1333-1335,1360-1363,1368-1374,1396-1399,1419-1422,1434-1436,1536-1541,1567-1580,1584-1590,1595-1605,1643-1650,1654-1657,1671-1681,1686-1693,1723-1726,1781-1784,1789-1791,1798-1805,1816-1818,1840-1843,1847-1856,1902-1905,1943-1954,1975-1981,1985-1988,1996-2010,2049-2051,2187-2193,2206-2209,2213-2223,2398-2411,2838-2853,2977-2978,3031-3035,3092-3099,3102-3138,3141-3142,3153-3154,3157-3161,3182-3187,3190-3195,3212-3213,3224-3229,3238-3239,3253-3258,3348-3359,3364-3371,3374-3389,3411-3416,3421-3428,3451-3466,3469-3472,3491-3492,3556-3557,3560-3563,3572-3589,3596-3597,3616-3617,3620-3639,3681-3682,3770-3784,3800-3814,3820-3823,3830-3867,3895-3899,4055-4062,4065-4066,4069-4085
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "277d15c464ac57b062a82d61ac29f7c6d8885a66",
+  "prompts": {},
+  "sessions": {
+    "s_9fe4051201365a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_075888fcdffef2DODmRTmgYe0V",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "plunet <plunet@cloudflare.com>"
+    }
+  }
+}
