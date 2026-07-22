@@ -1,0 +1,1074 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "7c9297e1-dc43-4932-aaf9-b89ad9ad5a68",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "tables": {
+    "assignments": {
+      "name": "assignments",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "responseId": {
+          "name": "responseId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "graderId": {
+          "name": "graderId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "score": {
+          "name": "score",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "lockedAt": {
+          "name": "lockedAt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "gradedAt": {
+          "name": "gradedAt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "assignments_response_grader_unique": {
+          "name": "assignments_response_grader_unique",
+          "columns": [
+            "responseId",
+            "graderId"
+          ],
+          "isUnique": true
+        },
+        "assignments_response_state_idx": {
+          "name": "assignments_response_state_idx",
+          "columns": [
+            "responseId",
+            "state"
+          ],
+          "isUnique": false
+        },
+        "assignments_grader_state_idx": {
+          "name": "assignments_grader_state_idx",
+          "columns": [
+            "graderId",
+            "state"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "assignments_responseId_responses_id_fk": {
+          "name": "assignments_responseId_responses_id_fk",
+          "tableFrom": "assignments",
+          "tableTo": "responses",
+          "columnsFrom": [
+            "responseId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        },
+        "assignments_graderId_graders_id_fk": {
+          "name": "assignments_graderId_graders_id_fk",
+          "tableFrom": "assignments",
+          "tableTo": "graders",
+          "columnsFrom": [
+            "graderId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "assignments_state_check": {
+          "name": "assignments_state_check",
+          "value": "\"assignments\".\"state\" in ('pending', 'locked', 'graded', 'double', 'conflict', 'final')"
+        },
+        "assignments_score_check": {
+          "name": "assignments_score_check",
+          "value": "\"assignments\".\"score\" is null or \"assignments\".\"score\" >= 0"
+        },
+        "assignments_locked_at_check": {
+          "name": "assignments_locked_at_check",
+          "value": "\"assignments\".\"lockedAt\" is null or \"assignments\".\"lockedAt\" >= 0"
+        },
+        "assignments_graded_at_check": {
+          "name": "assignments_graded_at_check",
+          "value": "\"assignments\".\"gradedAt\" is null or \"assignments\".\"gradedAt\" >= 0"
+        },
+        "assignments_time_order_check": {
+          "name": "assignments_time_order_check",
+          "value": "\"assignments\".\"gradedAt\" is null or \"assignments\".\"lockedAt\" is null or \"assignments\".\"gradedAt\" >= \"assignments\".\"lockedAt\""
+        }
+      }
+    },
+    "audit": {
+      "name": "audit",
+      "columns": {
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "ts": {
+          "name": "ts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "entityType": {
+          "name": "entityType",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "entityId": {
+          "name": "entityId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "payloadHash": {
+          "name": "payloadHash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "prevHash": {
+          "name": "prevHash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "thisHash": {
+          "name": "thisHash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "audit_this_hash_unique": {
+          "name": "audit_this_hash_unique",
+          "columns": [
+            "thisHash"
+          ],
+          "isUnique": true
+        },
+        "audit_entity_idx": {
+          "name": "audit_entity_idx",
+          "columns": [
+            "entityType",
+            "entityId",
+            "seq"
+          ],
+          "isUnique": false
+        },
+        "audit_ts_idx": {
+          "name": "audit_ts_idx",
+          "columns": [
+            "ts"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "audit_ts_check": {
+          "name": "audit_ts_check",
+          "value": "\"audit\".\"ts\" >= 0"
+        },
+        "audit_payload_hash_check": {
+          "name": "audit_payload_hash_check",
+          "value": "length(\"audit\".\"payloadHash\") = 64"
+        },
+        "audit_prev_hash_check": {
+          "name": "audit_prev_hash_check",
+          "value": "length(\"audit\".\"prevHash\") = 64"
+        },
+        "audit_this_hash_check": {
+          "name": "audit_this_hash_check",
+          "value": "length(\"audit\".\"thisHash\") = 64"
+        }
+      }
+    },
+    "exams": {
+      "name": "exams",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "phase": {
+          "name": "phase",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "examDate": {
+          "name": "examDate",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "exams_code_phase_date_unique": {
+          "name": "exams_code_phase_date_unique",
+          "columns": [
+            "code",
+            "phase",
+            "examDate"
+          ],
+          "isUnique": true
+        },
+        "exams_subject_date_idx": {
+          "name": "exams_subject_date_idx",
+          "columns": [
+            "subject",
+            "examDate"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "exams_phase_check": {
+          "name": "exams_phase_check",
+          "value": "\"exams\".\"phase\" in ('first', 'second', 'special')"
+        },
+        "exams_date_check": {
+          "name": "exams_date_check",
+          "value": "\"exams\".\"examDate\" glob '????-??-??'"
+        }
+      }
+    },
+    "graders": {
+      "name": "graders",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "subjects": {
+          "name": "subjects",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "graders_role_idx": {
+          "name": "graders_role_idx",
+          "columns": [
+            "role"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "graders_role_check": {
+          "name": "graders_role_check",
+          "value": "\"graders\".\"role\" in ('teacher', 'senior', 'ministry')"
+        },
+        "graders_subjects_json_check": {
+          "name": "graders_subjects_json_check",
+          "value": "json_valid(\"graders\".\"subjects\") and json_type(\"graders\".\"subjects\") = 'array'"
+        }
+      }
+    },
+    "grades": {
+      "name": "grades",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "responseId": {
+          "name": "responseId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "graderId": {
+          "name": "graderId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "score": {
+          "name": "score",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "pass": {
+          "name": "pass",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "grades_response_pass_unique": {
+          "name": "grades_response_pass_unique",
+          "columns": [
+            "responseId",
+            "pass"
+          ],
+          "isUnique": true
+        },
+        "grades_response_grader_unique": {
+          "name": "grades_response_grader_unique",
+          "columns": [
+            "responseId",
+            "graderId"
+          ],
+          "isUnique": true
+        },
+        "grades_grader_id_idx": {
+          "name": "grades_grader_id_idx",
+          "columns": [
+            "graderId"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "grades_responseId_responses_id_fk": {
+          "name": "grades_responseId_responses_id_fk",
+          "tableFrom": "grades",
+          "tableTo": "responses",
+          "columnsFrom": [
+            "responseId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        },
+        "grades_graderId_graders_id_fk": {
+          "name": "grades_graderId_graders_id_fk",
+          "tableFrom": "grades",
+          "tableTo": "graders",
+          "columnsFrom": [
+            "graderId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "grades_score_check": {
+          "name": "grades_score_check",
+          "value": "\"grades\".\"score\" >= 0"
+        },
+        "grades_pass_check": {
+          "name": "grades_pass_check",
+          "value": "\"grades\".\"pass\" in (1, 2, 3)"
+        }
+      }
+    },
+    "incidents": {
+      "name": "incidents",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ts": {
+          "name": "ts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "severity": {
+          "name": "severity",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "resolved": {
+          "name": "resolved",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        }
+      },
+      "indexes": {
+        "incidents_resolved_severity_ts_idx": {
+          "name": "incidents_resolved_severity_ts_idx",
+          "columns": [
+            "resolved",
+            "severity",
+            "ts"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "incidents_ts_check": {
+          "name": "incidents_ts_check",
+          "value": "\"incidents\".\"ts\" >= 0"
+        },
+        "incidents_type_check": {
+          "name": "incidents_type_check",
+          "value": "\"incidents\".\"type\" in ('pipeline', 'security', 'integrity', 'deadline', 'delivery')"
+        },
+        "incidents_severity_check": {
+          "name": "incidents_severity_check",
+          "value": "\"incidents\".\"severity\" in ('info', 'warning', 'critical')"
+        },
+        "incidents_resolved_check": {
+          "name": "incidents_resolved_check",
+          "value": "\"incidents\".\"resolved\" in (0, 1)"
+        }
+      }
+    },
+    "items": {
+      "name": "items",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "examId": {
+          "name": "examId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "number": {
+          "name": "number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "maxScore": {
+          "name": "maxScore",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "rubric": {
+          "name": "rubric",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "anchors": {
+          "name": "anchors",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "items_exam_number_unique": {
+          "name": "items_exam_number_unique",
+          "columns": [
+            "examId",
+            "number"
+          ],
+          "isUnique": true
+        },
+        "items_id_exam_id_unique": {
+          "name": "items_id_exam_id_unique",
+          "columns": [
+            "id",
+            "examId"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "items_examId_exams_id_fk": {
+          "name": "items_examId_exams_id_fk",
+          "tableFrom": "items",
+          "tableTo": "exams",
+          "columnsFrom": [
+            "examId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "items_number_check": {
+          "name": "items_number_check",
+          "value": "\"items\".\"number\" > 0"
+        },
+        "items_max_score_check": {
+          "name": "items_max_score_check",
+          "value": "\"items\".\"maxScore\" > 0"
+        },
+        "items_anchors_json_check": {
+          "name": "items_anchors_json_check",
+          "value": "json_valid(\"items\".\"anchors\") and json_type(\"items\".\"anchors\") = 'array'"
+        }
+      }
+    },
+    "papers": {
+      "name": "papers",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "examId": {
+          "name": "examId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "studentId": {
+          "name": "studentId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "scanKey": {
+          "name": "scanKey",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'uploaded'"
+        }
+      },
+      "indexes": {
+        "papers_exam_student_unique": {
+          "name": "papers_exam_student_unique",
+          "columns": [
+            "examId",
+            "studentId"
+          ],
+          "isUnique": true
+        },
+        "papers_scan_key_unique": {
+          "name": "papers_scan_key_unique",
+          "columns": [
+            "scanKey"
+          ],
+          "isUnique": true
+        },
+        "papers_id_exam_id_unique": {
+          "name": "papers_id_exam_id_unique",
+          "columns": [
+            "id",
+            "examId"
+          ],
+          "isUnique": true
+        },
+        "papers_exam_status_idx": {
+          "name": "papers_exam_status_idx",
+          "columns": [
+            "examId",
+            "status"
+          ],
+          "isUnique": false
+        },
+        "papers_student_id_idx": {
+          "name": "papers_student_id_idx",
+          "columns": [
+            "studentId"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "papers_examId_exams_id_fk": {
+          "name": "papers_examId_exams_id_fk",
+          "tableFrom": "papers",
+          "tableTo": "exams",
+          "columnsFrom": [
+            "examId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        },
+        "papers_studentId_students_id_fk": {
+          "name": "papers_studentId_students_id_fk",
+          "tableFrom": "papers",
+          "tableTo": "students",
+          "columnsFrom": [
+            "studentId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "papers_status_check": {
+          "name": "papers_status_check",
+          "value": "\"papers\".\"status\" in ('uploaded', 'processing', 'ready', 'error')"
+        }
+      }
+    },
+    "responses": {
+      "name": "responses",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "paperId": {
+          "name": "paperId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "examId": {
+          "name": "examId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "itemId": {
+          "name": "itemId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cropKey": {
+          "name": "cropKey",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "ocrText": {
+          "name": "ocrText",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "embedId": {
+          "name": "embedId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'pending'"
+        }
+      },
+      "indexes": {
+        "responses_paper_item_unique": {
+          "name": "responses_paper_item_unique",
+          "columns": [
+            "paperId",
+            "itemId"
+          ],
+          "isUnique": true
+        },
+        "responses_embed_id_unique": {
+          "name": "responses_embed_id_unique",
+          "columns": [
+            "embedId"
+          ],
+          "isUnique": true
+        },
+        "responses_exam_item_status_idx": {
+          "name": "responses_exam_item_status_idx",
+          "columns": [
+            "examId",
+            "itemId",
+            "status"
+          ],
+          "isUnique": false
+        },
+        "responses_paper_exam_idx": {
+          "name": "responses_paper_exam_idx",
+          "columns": [
+            "paperId",
+            "examId"
+          ],
+          "isUnique": false
+        },
+        "responses_item_exam_idx": {
+          "name": "responses_item_exam_idx",
+          "columns": [
+            "itemId",
+            "examId"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "responses_paper_exam_fk": {
+          "name": "responses_paper_exam_fk",
+          "tableFrom": "responses",
+          "tableTo": "papers",
+          "columnsFrom": [
+            "paperId",
+            "examId"
+          ],
+          "columnsTo": [
+            "id",
+            "examId"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        },
+        "responses_item_exam_fk": {
+          "name": "responses_item_exam_fk",
+          "tableFrom": "responses",
+          "tableTo": "items",
+          "columnsFrom": [
+            "itemId",
+            "examId"
+          ],
+          "columnsTo": [
+            "id",
+            "examId"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "responses_status_check": {
+          "name": "responses_status_check",
+          "value": "\"responses\".\"status\" in ('pending', 'locked', 'graded', 'double', 'conflict', 'final')"
+        }
+      }
+    },
+    "schools": {
+      "name": "schools",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "region": {
+          "name": "region",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "clusterId": {
+          "name": "clusterId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "schools_region_idx": {
+          "name": "schools_region_idx",
+          "columns": [
+            "region"
+          ],
+          "isUnique": false
+        },
+        "schools_cluster_id_idx": {
+          "name": "schools_cluster_id_idx",
+          "columns": [
+            "clusterId"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "students": {
+      "name": "students",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "schoolId": {
+          "name": "schoolId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "alias": {
+          "name": "alias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "guardianEmail": {
+          "name": "guardianEmail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "examNumber": {
+          "name": "examNumber",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "students_school_id_idx": {
+          "name": "students_school_id_idx",
+          "columns": [
+            "schoolId"
+          ],
+          "isUnique": false
+        },
+        "students_alias_unique": {
+          "name": "students_alias_unique",
+          "columns": [
+            "alias"
+          ],
+          "isUnique": true
+        },
+        "students_exam_number_unique": {
+          "name": "students_exam_number_unique",
+          "columns": [
+            "examNumber"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "students_schoolId_schools_id_fk": {
+          "name": "students_schoolId_schools_id_fk",
+          "tableFrom": "students",
+          "tableTo": "schools",
+          "columnsFrom": [
+            "schoolId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

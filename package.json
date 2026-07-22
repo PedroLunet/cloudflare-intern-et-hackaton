@@ -1,0 +1,29 @@
+{
+  "name": "exam-platform",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.10.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @exam/web build && wrangler dev",
+    "dev:web": "pnpm --filter @exam/web dev",
+    "build": "pnpm -r --if-present run build",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "test": "pnpm -r --if-present run test",
+    "deploy": "pnpm run build && wrangler deploy",
+    "db:check": "pnpm --filter ./db run check",
+    "db:generate": "pnpm --filter ./db run generate",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "db:seed": "pnpm --filter ./db run seed",
+    "db:seed:sql": "pnpm --filter ./db run seed:sql",
+    "smoke": "./smoke.sh"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "wrangler": "^4.107.0"
+  }
+}

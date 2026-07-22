@@ -1,0 +1,84 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "exam-platform",
+  "main": "apps/api/src/index.ts",
+  "compatibility_date": "2026-07-21",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "assets": {
+    "directory": "apps/web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  "durable_objects": {
+    "bindings": [
+      { "name": "GRADING_POOL", "class_name": "GradingPoolDO" },
+      { "name": "PROGRESS", "class_name": "ProgressDO" },
+      { "name": "AUDIT", "class_name": "AuditDO" }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["GradingPoolDO", "ProgressDO", "AuditDO"]
+    }
+  ],
+
+  // Replace these zero IDs with provisioned resource IDs before remote deploys.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "examdb",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "db/migrations"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "SCANS", "bucket_name": "exam-scans" },
+    { "binding": "PDFS", "bucket_name": "exam-pdfs" }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "00000000000000000000000000000000"
+    }
+  ],
+
+  "queues": {
+    "producers": [
+      { "binding": "INGEST_QUEUE", "queue": "ingest" },
+      { "binding": "NOTIFY_QUEUE", "queue": "notify" }
+    ],
+    "consumers": [{ "queue": "ingest" }, { "queue": "notify" }]
+  },
+
+  "ai": { "binding": "AI" },
+  "images": { "binding": "IMAGES" },
+  "vectorize": [{ "binding": "ANSWERS", "index_name": "answers" }],
+  "browser": { "binding": "BROWSER" },
+  "workflows": [
+    {
+      "name": "exam-ingestion",
+      "binding": "INGESTION",
+      "class_name": "IngestionWorkflow"
+    },
+    {
+      "name": "exam-publish",
+      "binding": "PUBLISH",
+      "class_name": "PublishWorkflow"
+    }
+  ],
+  "analytics_engine_datasets": [
+    { "binding": "METRICS", "dataset": "exam_metrics" }
+  ],
+  "send_email": [{ "name": "SEND_EMAIL" }],
+  "hyperdrive": [
+    {
+      "binding": "LEGACY_DB",
+      "id": "00000000-0000-0000-0000-000000000000",
+      "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/ministry"
+    }
+  ]
+}
