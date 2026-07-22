@@ -1,36 +1,35 @@
-import { AnimatePresence, motion } from "framer-motion";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import type { ReactNode } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
-import { GradePage } from "./pages/GradePage";
-import { LivePage } from "./pages/LivePage";
-import { OpsPage } from "./pages/OpsPage";
-import { ResultsPage } from "./pages/ResultsPage";
+import { useAuth, type Role } from "./auth";
+import { AdminPage } from "./pages/AdminPage";
+import { LoginPage } from "./pages/LoginPage";
+import { StudentPage } from "./pages/StudentPage";
+import { TeacherPage } from "./pages/TeacherPage";
 
-const pageMotion = {
-  initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: -6 },
-  transition: { duration: 0.22, ease: "easeOut" as const },
+const HOME: Record<Role, string> = {
+  student: "/student",
+  teacher: "/teacher",
+  admin: "/admin",
 };
 
-function RoutedPage({ children }: { children: React.ReactNode }) {
-  return <motion.div {...pageMotion}>{children}</motion.div>;
+function Protected({ role, children }: { role: Role; children: ReactNode }) {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role !== role) return <Navigate to={HOME[user.role]} replace />;
+  return <AppShell>{children}</AppShell>;
 }
 
 export function App() {
-  const location = useLocation();
+  const { user } = useAuth();
 
   return (
-    <AppShell>
-      <AnimatePresence mode="wait">
-        <Routes location={location} key={location.pathname}>
-          <Route path="/grade" element={<RoutedPage><GradePage /></RoutedPage>} />
-          <Route path="/live" element={<RoutedPage><LivePage /></RoutedPage>} />
-          <Route path="/ops" element={<RoutedPage><OpsPage /></RoutedPage>} />
-          <Route path="/results" element={<RoutedPage><ResultsPage /></RoutedPage>} />
-          <Route path="*" element={<Navigate to="/live" replace />} />
-        </Routes>
-      </AnimatePresence>
-    </AppShell>
+    <Routes>
+      <Route path="/login" element={user ? <Navigate to={HOME[user.role]} replace /> : <LoginPage />} />
+      <Route path="/student" element={<Protected role="student"><StudentPage /></Protected>} />
+      <Route path="/teacher" element={<Protected role="teacher"><TeacherPage /></Protected>} />
+      <Route path="/admin" element={<Protected role="admin"><AdminPage /></Protected>} />
+      <Route path="*" element={<Navigate to={user ? HOME[user.role] : "/login"} replace />} />
+    </Routes>
   );
 }
