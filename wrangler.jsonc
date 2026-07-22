@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "exam-platform",
+  "name": "aprova",
   "main": "apps/api/src/index.ts",
   "compatibility_date": "2026-07-21",
   "compatibility_flags": ["nodejs_compat"],
@@ -26,37 +26,42 @@
     }
   ],
 
-  // Replace these zero IDs with provisioned resource IDs before remote deploys.
+  // Provisioned on account b7386dec… under the "aprova-*" naming scheme.
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "examdb",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_name": "aprova-db",
+      "database_id": "a8a1eb3e-22ec-4c18-818d-a2eacfab8968",
       "migrations_dir": "db/migrations"
     }
   ],
+  // One physical bucket; SCANS and PDFS partition it by key prefix
+  // (exams/… vs published/…), so a single bucket is safe.
   "r2_buckets": [
-    { "binding": "SCANS", "bucket_name": "exam-scans" },
-    { "binding": "PDFS", "bucket_name": "exam-pdfs" }
+    { "binding": "SCANS", "bucket_name": "aprova-storage" },
+    { "binding": "PDFS", "bucket_name": "aprova-storage" }
   ],
   "kv_namespaces": [
     {
       "binding": "CACHE",
-      "id": "00000000000000000000000000000000"
+      "id": "270e152b57444d44be46a567935500d8"
     }
   ],
 
+  // One physical queue; the consumer dispatches on message.type ("ingest" | "notify").
   "queues": {
     "producers": [
-      { "binding": "INGEST_QUEUE", "queue": "ingest" },
-      { "binding": "NOTIFY_QUEUE", "queue": "notify" }
+      { "binding": "INGEST_QUEUE", "queue": "aprova-submissions" },
+      { "binding": "NOTIFY_QUEUE", "queue": "aprova-submissions" }
     ],
-    "consumers": [{ "queue": "ingest" }, { "queue": "notify" }]
+    "consumers": [
+      { "queue": "aprova-submissions", "dead_letter_queue": "aprova-submissions-dlq" }
+    ]
   },
 
   "ai": { "binding": "AI" },
   "images": { "binding": "IMAGES" },
-  "vectorize": [{ "binding": "ANSWERS", "index_name": "answers" }],
+  "vectorize": [{ "binding": "ANSWERS", "index_name": "aprova-answers" }],
   "browser": { "binding": "BROWSER" },
   "workflows": [
     {
@@ -73,12 +78,7 @@
   "analytics_engine_datasets": [
     { "binding": "METRICS", "dataset": "exam_metrics" }
   ],
-  "send_email": [{ "name": "SEND_EMAIL" }],
-  "hyperdrive": [
-    {
-      "binding": "LEGACY_DB",
-      "id": "00000000-0000-0000-0000-000000000000",
-      "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/ministry"
-    }
-  ]
+  "send_email": [{ "name": "SEND_EMAIL" }]
+  // Hyperdrive (LEGACY_DB) omitted: not provisioned and unused in code.
+  // Re-add with a real id once a Neon Postgres is created (see infra/config-products.md).
 }
