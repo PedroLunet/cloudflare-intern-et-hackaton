@@ -4,6 +4,8 @@ import {
   auditVerifyResponseSchema,
   gradeClaimRequestSchema,
   gradeClaimResponseSchema,
+  gradeResolveRequestSchema,
+  gradeResolveResponseSchema,
   gradeSubmitRequestSchema,
   gradeSubmitResponseSchema,
   gradingContextResponseSchema,
@@ -11,6 +13,8 @@ import {
   ingestResponseSchema,
   liveDashboardResponseSchema,
   opsDashboardResponseSchema,
+  metricsRequestSchema,
+  metricsResponseSchema,
   progressRequestSchema,
   progressResponseSchema,
   progressWebSocketResponseSchema,
@@ -100,6 +104,16 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return request("/api/grade/context", gradingContextResponseSchema, { signal });
     },
 
+    resolve(input: z.input<typeof gradeResolveRequestSchema>, signal?: AbortSignal) {
+      return post(
+        "/api/grade/resolve",
+        gradeResolveRequestSchema,
+        gradeResolveResponseSchema,
+        input,
+        signal,
+      );
+    },
+
     progress(examId: string, signal?: AbortSignal) {
       const query = progressRequestSchema.parse({ examId });
       const params = new URLSearchParams(query);
@@ -112,6 +126,12 @@ export function createApiClient(options: ApiClientOptions = {}) {
 
     opsDashboard(signal?: AbortSignal) {
       return request("/api/ops", opsDashboardResponseSchema, { signal });
+    },
+
+    metrics(examId: string, signal?: AbortSignal) {
+      const query = metricsRequestSchema.parse({ examId });
+      const params = new URLSearchParams(query);
+      return request(`/api/metrics?${params}`, metricsResponseSchema, { signal });
     },
 
     connectProgress(examId: string, onSnapshot: (snapshot: ProgressSnapshot) => void) {

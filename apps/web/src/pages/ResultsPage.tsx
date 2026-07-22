@@ -212,7 +212,7 @@ export function ResultsPage() {
 
           <div className="result-actions">
             <FilePdfIcon aria-hidden="true" size={25} weight="light" />
-            <div><strong>Corrected examination booklet</strong><span>Scanned responses, manual marks, and the official scoring record.</span></div>
+            <div><strong>Corrected examination booklet</strong><span>OCR transcript, manual marks, and the official scoring record.</span></div>
             <span>Choose the subject above to download its booklet.</span>
           </div>
           <p className="record-footnote">Review requests are handled by candidate support under the published examination rules.</p>

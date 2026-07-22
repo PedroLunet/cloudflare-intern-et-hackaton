@@ -48,6 +48,14 @@ export interface SubmitResult {
   idempotent: boolean;
 }
 
+export interface ResolveResult {
+  responseId: string;
+  pass: 3;
+  status: "final";
+  scores: number[];
+  idempotent: boolean;
+}
+
 export class PoolStateError extends Error {
   constructor(
     message: string,
@@ -275,6 +283,80 @@ export function submitResponseGrade(
       responseId,
       pass,
       status,
+      scores: response.marks.map((mark) => mark.score),
+      idempotent: false,
+    },
+  };
+}
+
+/**
+ * Senior escalation: resolve a `conflict` response with an authoritative third mark.
+ * Only responses currently in `conflict` can be resolved; the senior's mark becomes the
+ * final score (pass 3) and the response leaves the pool as `final`.
+ */
+export function resolveConflict(
+  state: PoolState,
+  input: {
+    graderId: string;
+    responseId: string;
+    score: number;
+    maxScore?: number;
+    now: number;
+  },
+): { state: PoolState; result: ResolveResult } {
+  const graderId = cleanId(input.graderId, "graderId");
+  const responseId = cleanId(input.responseId, "responseId");
+  if (!Number.isFinite(input.score) || input.score < 0) {
+    throw new PoolStateError("score must be a non-negative finite number", "invalid");
+  }
+  if (input.maxScore !== undefined && input.score > input.maxScore) {
+    throw new PoolStateError(`score cannot exceed ${input.maxScore}`, "invalid");
+  }
+
+  const next = clonePoolState(state);
+  const response = next.responses[responseId];
+  if (!response) throw new PoolStateError("response is not in this pool", "not-found");
+
+  const priorMarkIndex = response.marks.findIndex((mark) => mark.graderId === graderId);
+  if (priorMarkIndex !== -1 && response.phase === "final") {
+    // Idempotent replay of the same senior resolution.
+    if (response.marks[priorMarkIndex].score !== input.score) {
+      throw new PoolStateError("a submitted score cannot be changed", "not-owner");
+    }
+    return {
+      state: next,
+      result: {
+        responseId,
+        pass: 3,
+        status: "final",
+        scores: response.marks.map((mark) => mark.score),
+        idempotent: true,
+      },
+    };
+  }
+
+  if (response.phase !== "conflict") {
+    throw new PoolStateError("only a conflicted response can be resolved by a senior", "invalid");
+  }
+  if (priorMarkIndex !== -1) {
+    throw new PoolStateError("a grader cannot resolve a response they already marked", "not-owner");
+  }
+
+  response.marks.push({ graderId, score: input.score, submittedAt: input.now });
+  response.phase = "final";
+  delete response.lockedBy;
+  delete response.lockedAt;
+
+  const grader = next.graders[graderId] ?? { claimed: 0, completed: 0 };
+  next.graders[graderId] = grader;
+  grader.completed++;
+
+  return {
+    state: next,
+    result: {
+      responseId,
+      pass: 3,
+      status: "final",
       scores: response.marks.map((mark) => mark.score),
       idempotent: false,
     },

@@ -31,3 +31,6 @@ export async function appendAudit(env: Env, entry: AuditAppendInput): Promise<vo
 export function logEvent(event: string, fields: Record<string, unknown>): void {
   console.log(JSON.stringify({ ts: Date.now(), event, ...fields }));
 }
+
+export { buildAuditLogpushJob, ensureAuditLogpushJob } from "./logpush";
+export type { LogpushJobResult } from "./logpush";

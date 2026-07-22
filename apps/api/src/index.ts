@@ -1,10 +1,13 @@
 import {
   auditVerifyResponseSchema,
   gradeClaimRequestSchema,
+  gradeResolveRequestSchema,
   gradeSubmitRequestSchema,
   gradingContextResponseSchema,
   liveDashboardResponseSchema,
   opsDashboardResponseSchema,
+  metricsRequestSchema,
+  metricsResponseSchema,
   progressRequestSchema,
   progressSnapshotSchema,
   publishRequestSchema,
@@ -16,10 +19,11 @@ import {
 import { Hono } from "hono";
 import { acceptIngestion } from "./ingestion";
 import type { Env } from "./env";
-import { appendAudit, logEvent, writeMetric } from "./observability";
+import { appendAudit, ensureAuditLogpushJob, logEvent, writeMetric } from "./observability";
 import { handleQueue } from "./queues";
 import { requireAccess, type ApiAppEnv } from "./services/access";
 import { verifyTurnstile } from "./services/delivery";
+import { correctedPdfKey } from "./workflows/publication";
 
 interface ResponseRow {
   id: string;
@@ -45,6 +49,14 @@ interface PoolSubmit {
   responseId: string;
   pass: 1 | 2;
   status: "double" | "final" | "conflict";
+  scores: number[];
+  idempotent: boolean;
+}
+
+interface PoolResolve {
+  responseId: string;
+  pass: 3;
+  status: "final";
   scores: number[];
   idempotent: boolean;
 }
@@ -156,6 +168,8 @@ app.use("/api/live", requireAccess);
 app.use("/api/ops", requireAccess);
 app.use("/api/ws", requireAccess);
 app.use("/api/scan", requireAccess);
+app.use("/api/metrics", requireAccess);
+app.use("/api/admin/*", requireAccess);
 app.use("/api/publish", requireAccess);
 app.use("/api/audit/*", requireAccess);
 
@@ -310,6 +324,53 @@ async function progressFromD1(db: D1Database, examId: string) {
   };
 }
 
+async function metricsFromD1(db: D1Database, examId: string) {
+  const [statusRows, itemRows, graderRows] = await Promise.all([
+    db
+      .prepare("SELECT status, COUNT(*) AS n FROM responses WHERE examId = ? GROUP BY status")
+      .bind(examId)
+      .all<{ status: string; n: number }>(),
+    db
+      .prepare(
+        `SELECT itemId, COUNT(*) AS total,
+          SUM(CASE WHEN status = 'final' THEN 1 ELSE 0 END) AS graded,
+          SUM(CASE WHEN status = 'conflict' THEN 1 ELSE 0 END) AS conflicts
+         FROM responses WHERE examId = ? GROUP BY itemId`,
+      )
+      .bind(examId)
+      .all<{ itemId: string; total: number; graded: number; conflicts: number }>(),
+    db
+      .prepare(
+        `SELECT g.graderId AS graderId, COUNT(*) AS graded,
+          SUM(CASE WHEN r.status = 'conflict' THEN 1 ELSE 0 END) AS conflicts
+         FROM grades g JOIN responses r ON r.id = g.responseId
+         WHERE r.examId = ? GROUP BY g.graderId ORDER BY graded DESC`,
+      )
+      .bind(examId)
+      .all<{ graderId: string; graded: number; conflicts: number }>(),
+  ]);
+
+  return {
+    examId,
+    byStatus: Object.fromEntries(
+      (statusRows.results ?? []).map((row) => [row.status, Number(row.n)]),
+    ),
+    perItem: Object.fromEntries(
+      (itemRows.results ?? []).map((row) => [
+        row.itemId,
+        { total: Number(row.total), graded: Number(row.graded), conflicts: Number(row.conflicts) },
+      ]),
+    ),
+    graders: (graderRows.results ?? []).map((row) => ({
+      graderId: row.graderId,
+      graded: Number(row.graded),
+      conflicts: Number(row.conflicts),
+    })),
+    conflicts: (itemRows.results ?? []).reduce((sum, row) => sum + Number(row.conflicts), 0),
+    updatedAt: Date.now(),
+  };
+}
+
 function waitUntil(context: { waitUntil(promise: Promise<unknown>): void }, promise: Promise<unknown>): void {
   context.waitUntil(
     promise.catch((error) => {
@@ -341,6 +402,9 @@ app.get("/api/health", (c) => c.json(healthResponse(c.env)));
 
 app.post("/api/ingest", async (c) => {
   if (!c.env.INGESTION) throw new ApiError(503, "ingestion workflow is not provisioned");
+  if (!c.env.DB) throw new ApiError(503, "D1 is not provisioned");
+  const operator = await loadGraderAccess(c.env.DB, c.get("accessSubject"));
+  if (operator.role !== "ministry") throw new ApiError(403, "ministry access is required");
   try {
     const accepted = await acceptIngestion(c.req.raw, c.env);
     return c.json({ paperId: accepted.paperId }, 202);
@@ -482,6 +546,76 @@ app.post("/api/grade/submit", async (c) => {
         graderId: submission.graderId,
       });
   return c.json({ ok: true, ...(next ? { next } : {}) });
+});
+
+app.post("/api/grade/resolve", async (c) => {
+  const parsed = gradeResolveRequestSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid resolve request", issues: parsed.error.issues }, 400);
+  const resolution = { ...parsed.data, graderId: c.get("accessSubject") };
+  if (!c.env.DB) throw new ApiError(503, "D1 is not provisioned");
+
+  const loaded = await loadResponse(c.env.DB, resolution.responseId);
+  if (!loaded) throw new ApiError(404, "response not found");
+  if (loaded.response.status !== "conflict") {
+    throw new ApiError(409, "only a conflicted response can be resolved");
+  }
+  const grader = await loadGraderAccess(c.env.DB, resolution.graderId);
+  if ((grader.role !== "senior" && grader.role !== "ministry") || !canGradeSubject(grader, loaded.subject)) {
+    throw new ApiError(403, "grader is not authorized to resolve this conflict");
+  }
+
+  const stub = poolStub(c.env, loaded.response.examId, loaded.response.itemId);
+  const result = await internalJson<PoolResolve>(stub, "/resolve", {
+    ...resolution,
+    maxScore: loaded.maxScore,
+  });
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      "INSERT OR IGNORE INTO grades (id, responseId, graderId, score, pass) VALUES (?, ?, ?, ?, 3)",
+    ).bind(`${resolution.responseId}:3`, resolution.responseId, resolution.graderId, resolution.score),
+    c.env.DB.prepare("UPDATE responses SET status = 'final' WHERE id = ?").bind(resolution.responseId),
+    c.env.DB.prepare(
+      `INSERT INTO assignments (id, responseId, graderId, state, score, gradedAt)
+       VALUES (?, ?, ?, 'final', ?, ?)
+       ON CONFLICT(responseId, graderId) DO UPDATE SET
+         state = 'final', score = excluded.score, gradedAt = excluded.gradedAt`,
+    ).bind(
+      `${resolution.responseId}:${resolution.graderId}`,
+      resolution.responseId,
+      resolution.graderId,
+      resolution.score,
+      Date.now(),
+    ),
+  ]);
+
+  if (!result.idempotent) {
+    const progress = c.env.PROGRESS.get(c.env.PROGRESS.idFromName(loaded.response.examId));
+    await internalJson(progress, `/delta?examId=${encodeURIComponent(loaded.response.examId)}`, {
+      examId: loaded.response.examId,
+      graded: 1,
+      conflicts: -1,
+      itemId: loaded.response.itemId,
+      itemGraded: 1,
+    });
+    writeMetric(c.env, "grade", {
+      examId: loaded.response.examId,
+      itemId: loaded.response.itemId,
+      value: resolution.score,
+    });
+    waitUntil(
+      c.executionCtx,
+      appendAudit(c.env, {
+        actor: resolution.graderId,
+        action: "conflict.resolved",
+        entityType: "response",
+        entityId: resolution.responseId,
+        payload: { pass: 3, status: "final", score: resolution.score, scores: result.scores },
+      }),
+    );
+  }
+
+  return c.json({ ok: true, status: "final" as const, scores: result.scores });
 });
 
 app.get("/api/progress", async (c) => {
@@ -650,10 +784,23 @@ app.get("/api/scan", async (c) => {
   });
 });
 
+app.get("/api/metrics", async (c) => {
+  const parsed = metricsRequestSchema.safeParse({ examId: c.req.query("examId") });
+  if (!parsed.success) return c.json({ error: "examId is required" }, 400);
+  if (!c.env.DB) throw new ApiError(503, "D1 is not provisioned");
+  const metrics = await metricsFromD1(c.env.DB, parsed.data.examId);
+  const validated = metricsResponseSchema.safeParse(metrics);
+  if (!validated.success) throw new ApiError(500, "metrics payload does not match the contract");
+  return c.json(validated.data);
+});
+
 app.post("/api/publish", async (c) => {
   const parsed = publishRequestSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid publish request", issues: parsed.error.issues }, 400);
   if (!c.env.PUBLISH) throw new ApiError(503, "publication workflow is not provisioned");
+  if (!c.env.DB) throw new ApiError(503, "D1 is not provisioned");
+  const operator = await loadGraderAccess(c.env.DB, c.get("accessSubject"));
+  if (operator.role !== "ministry") throw new ApiError(403, "ministry access is required");
   await c.env.PUBLISH.create({
     id: `publish-${parsed.data.examId}-${Date.now()}`,
     params: parsed.data,
@@ -690,7 +837,13 @@ app.get("/api/results", async (c): Promise<Response> => {
   if (!student) throw new ApiError(404, "student not found");
   const grades = await c.env.DB.prepare(
     `WITH response_scores AS (
-       SELECT responseId, AVG(score) AS score FROM grades GROUP BY responseId
+       SELECT responseId,
+         COALESCE(
+           MAX(CASE WHEN pass = 3 THEN score END),
+           CASE WHEN COUNT(CASE WHEN pass IN (1, 2) THEN 1 END) = 2
+             THEN AVG(CASE WHEN pass IN (1, 2) THEN score END) END
+         ) AS score
+       FROM grades GROUP BY responseId
      )
       SELECT e.id AS examId, e.subject, e.code,
        ROUND(SUM(CASE WHEN r.status = 'final' THEN COALESCE(rs.score, 0) ELSE 0 END), 1) AS grade,
@@ -747,7 +900,7 @@ app.get("/api/results/pdf", async (c) => {
   if (!capability) throw new ApiError(400, "download capability is required");
   const paper = await c.env.CACHE?.get<ResultPaperRow>(`result-download:${capability}`, "json");
   if (!paper) throw new ApiError(403, "download capability is invalid or expired");
-  const object = await c.env.PDFS?.get(`published/${paper.examId}/papers/${paper.id}.pdf`);
+  const object = await c.env.PDFS?.get(correctedPdfKey(paper.examId, paper.id));
   if (!object) throw new ApiError(404, "corrected paper is not available");
   return new Response(object.body, {
     headers: {
@@ -755,6 +908,14 @@ app.get("/api/results/pdf", async (c) => {
       "content-type": object.httpMetadata?.contentType ?? "application/pdf",
     },
   });
+});
+
+app.post("/api/admin/logpush/audit", async (c) => {
+  if (!c.env.DB) throw new ApiError(503, "D1 is not provisioned");
+  const operator = await loadGraderAccess(c.env.DB, c.get("accessSubject"));
+  if (operator.role !== "ministry") throw new ApiError(403, "ministry access is required");
+  const result = await ensureAuditLogpushJob(c.env);
+  return c.json(result, result.configured ? 200 : 503);
 });
 
 app.get("/api/audit/verify", async (c) => {

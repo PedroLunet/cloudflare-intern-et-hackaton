@@ -3,8 +3,32 @@ import {
   claimNextResponse,
   emptyPoolState,
   enqueueResponses,
+  resolveConflict,
   submitResponseGrade,
+  type PoolState,
 } from "../src/do/grading-state";
+
+function conflictedPool(): { state: PoolState; responseId: string } {
+  const queued = enqueueResponses(emptyPoolState(), ["r1"]);
+  const firstClaim = claimNextResponse(queued.state, "grader-a", 1);
+  const firstMark = submitResponseGrade(firstClaim.state, {
+    graderId: "grader-a",
+    responseId: "r1",
+    score: 4,
+    threshold: 2,
+    now: 2,
+  });
+  const secondClaim = claimNextResponse(firstMark.state, "grader-b", 3);
+  const secondMark = submitResponseGrade(secondClaim.state, {
+    graderId: "grader-b",
+    responseId: "r1",
+    score: 18,
+    threshold: 2,
+    now: 4,
+  });
+  expect(secondMark.result.status).toBe("conflict");
+  return { state: secondMark.state, responseId: "r1" };
+}
 
 describe("grading pool state", () => {
   it("enqueues IDs once and never assigns one response to two active graders", () => {
@@ -66,6 +90,54 @@ describe("grading pool state", () => {
     });
 
     expect(secondMark.result.status).toBe("conflict");
+  });
+
+  it("lets a senior resolve a conflict with an authoritative third mark (pass 3 -> final)", () => {
+    const { state, responseId } = conflictedPool();
+    const resolved = resolveConflict(state, {
+      graderId: "grader-senior",
+      responseId,
+      score: 11,
+      maxScore: 20,
+      now: 5,
+    });
+
+    expect(resolved.result).toMatchObject({ pass: 3, status: "final", idempotent: false });
+    expect(resolved.result.scores).toEqual([4, 18, 11]);
+    expect(resolved.state.responses[responseId].phase).toBe("final");
+  });
+
+  it("refuses to resolve a response that is not in conflict", () => {
+    const queued = enqueueResponses(emptyPoolState(), ["r1"]);
+    const claimed = claimNextResponse(queued.state, "grader-a", 1);
+    expect(() =>
+      resolveConflict(claimed.state, { graderId: "grader-senior", responseId: "r1", score: 5, now: 2 }),
+    ).toThrow("conflicted");
+  });
+
+  it("prevents a grader from resolving a response they already marked", () => {
+    const { state, responseId } = conflictedPool();
+    expect(() =>
+      resolveConflict(state, { graderId: "grader-a", responseId, score: 6, now: 5 }),
+    ).toThrow("already marked");
+  });
+
+  it("treats an identical senior resolution as idempotent", () => {
+    const { state, responseId } = conflictedPool();
+    const first = resolveConflict(state, {
+      graderId: "grader-senior",
+      responseId,
+      score: 11,
+      now: 5,
+    });
+    const replay = resolveConflict(first.state, {
+      graderId: "grader-senior",
+      responseId,
+      score: 11,
+      now: 6,
+    });
+    expect(replay.result.idempotent).toBe(true);
+    expect(replay.result.scores).toEqual([4, 18, 11]);
   });
 
   it("rejects submissions from a non-owner and scores over the item maximum", () => {

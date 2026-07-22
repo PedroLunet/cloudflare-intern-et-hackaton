@@ -8,11 +8,23 @@ export interface WorkflowBinding<Params> {
   get(id: string): Promise<WorkflowInstance>;
 }
 
+export interface CropRegion {
+  itemId: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export type ScanRotation = 0 | 90 | 180 | 270;
+
 export interface IngestionParams {
   paperId: string;
   examId: string;
   studentId?: string;
   scanKey: string;
+  cropRegions?: CropRegion[];
+  rotation?: ScanRotation;
 }
 
 export interface PublishParams {
@@ -25,6 +37,7 @@ export interface IngestQueueMessage extends IngestionParams {
 
 export interface NotifyQueueMessage {
   type: "notify";
+  notificationId: string;
   examId: string;
   studentId?: string;
   guardianEmail?: string;
@@ -58,4 +71,8 @@ export interface Env {
   CONFLICT_THRESHOLD?: string;
   POLICY_AUD?: string;
   TEAM_DOMAIN?: string;
+  // Logpush (audit archive to R2). Ops provisions the token + R2 destination.
+  CF_API_TOKEN?: string;
+  LOGPUSH_R2_DESTINATION?: string;
+  LOGPUSH_DATASET?: string;
 }
