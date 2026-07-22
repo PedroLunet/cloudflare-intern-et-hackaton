@@ -1,0 +1,19 @@
+apps/api/src/services/ocr.ts
+  s_4c8b029abd86a5::t_2e77ac856aafa9 9-12,23-24,44-50,52-58,64-72,74-82,85-94,96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "6cd7c83c6767403f6f01826959518d6a21c2bd7e",
+  "prompts": {},
+  "sessions": {
+    "s_4c8b029abd86a5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_07527bfa1ffe0PGoXy3kCyWDbY",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "Mariana Almeida <marianaalmeida@cloudflare.com>"
+    }
+  }
+}
