@@ -1,0 +1,19 @@
+apps/api/src/services/integrity.ts
+  s_4c8b029abd86a5::t_419846309a533a 4-7,16-21,28,40-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "54de6cba53842d5efb904f97d3cf7200aef40487",
+  "prompts": {},
+  "sessions": {
+    "s_4c8b029abd86a5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_07527bfa1ffe0PGoXy3kCyWDbY",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "Mariana Almeida <marianaalmeida@cloudflare.com>"
+    }
+  }
+}

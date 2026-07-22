@@ -1,0 +1,21 @@
+.gitignore
+  s_4c8b029abd86a5::t_55b91f4a7aa320 12
+infra/provision.sh
+  s_4c8b029abd86a5::t_cc00ceb517a327 1-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "59381e4ea1fedf15ddcca26c422d2fd135737a97",
+  "prompts": {},
+  "sessions": {
+    "s_4c8b029abd86a5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_07527bfa1ffe0PGoXy3kCyWDbY",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "Mariana Almeida <marianaalmeida@cloudflare.com>"
+    }
+  }
+}
