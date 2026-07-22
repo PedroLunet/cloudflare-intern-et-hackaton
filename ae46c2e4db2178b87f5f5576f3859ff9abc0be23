@@ -1,0 +1,33 @@
+db/migrations/meta/0000_snapshot.json
+  s_9fe4051201365a::t_9b63db98015d8e 1-1074
+db/tsconfig.json
+  s_a2b03b8c6bf0bd::t_af27302479777b 1-7
+pnpm-lock.yaml
+  s_9fe4051201365a::t_5ca3c2d57c3fb8 1-2852
+smoke.sh
+  s_9fe4051201365a::t_8482f1efec8e04 1-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.10",
+  "base_commit_sha": "ae46c2e4db2178b87f5f5576f3859ff9abc0be23",
+  "prompts": {},
+  "sessions": {
+    "s_9fe4051201365a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_075888fcdffef2DODmRTmgYe0V",
+        "model": "claude-opus-4-8"
+      },
+      "human_author": "plunet <plunet@cloudflare.com>"
+    },
+    "s_a2b03b8c6bf0bd": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_07552f75cffedKSCJGRVCYHl53",
+        "model": "gpt-5.6"
+      },
+      "human_author": "plunet <plunet@cloudflare.com>"
+    }
+  }
+}
