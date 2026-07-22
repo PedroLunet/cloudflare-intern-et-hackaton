@@ -37,6 +37,7 @@ export interface IngestQueueMessage extends IngestionParams {
 
 export interface NotifyQueueMessage {
   type: "notify";
+  notificationId: string;
   examId: string;
   studentId?: string;
   guardianEmail?: string;
