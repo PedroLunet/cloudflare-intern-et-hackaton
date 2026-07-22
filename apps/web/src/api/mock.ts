@@ -1,4 +1,4 @@
-import type { Item, ProgressSnapshot, StudentResponse } from "@exam/shared";
+import type { Item, LiveDashboardResponse, OpsDashboardResponse, ProgressSnapshot, StudentResponse } from "@exam/shared";
 import type { AuditVerification, ResultsPayload } from "./types";
 
 const itemData: Item = {
@@ -149,6 +149,57 @@ export async function auditMock(): Promise<AuditVerification> {
   };
 }
 
+export async function liveDashboardMock(): Promise<LiveDashboardResponse> {
+  await wait(120);
+  const snapshot = progressMock();
+  const exams = [
+    { id: "exam-mat-a-2026", name: "Mathematics A", detail: "Code 635", papers: 2_580, share: 0.34, offset: 1.8 },
+    { id: "exam-portugues-2026", name: "Portuguese", detail: "Code 639", papers: 2_440, share: 0.33, offset: -2.5 },
+    { id: "exam-fq-a-2026", name: "Physics and Chemistry A", detail: "Code 715", papers: 2_400, share: 0.33, offset: -5.3 },
+  ];
+  const regions = [
+    { id: "north", name: "North", detail: "2,300 papers", papers: 2_300, share: 0.31, offset: -1.2 },
+    { id: "centre", name: "Centre", detail: "1,640 papers", papers: 1_640, share: 0.22, offset: 2.4 },
+    { id: "lisbon", name: "Lisbon and Tagus Valley", detail: "2,150 papers", papers: 2_150, share: 0.29, offset: -3.4 },
+    { id: "south", name: "South and islands", detail: "1,330 papers", papers: 1_330, share: 0.18, offset: 4 },
+  ];
+  const completion = snapshot.total ? snapshot.graded / snapshot.total : 0;
+  const rows = (entries: typeof exams | typeof regions) => entries.map((entry) => {
+    const total = Math.round(snapshot.total * entry.share);
+    return {
+      id: entry.id,
+      name: entry.name,
+      detail: entry.detail,
+      papers: entry.papers,
+      total,
+      graded: Math.min(total, Math.round(total * Math.max(0, completion + entry.offset / 100))),
+      conflicts: Math.round(snapshot.conflicts * entry.share),
+    };
+  });
+
+  return { paperCount: 7_420, examCount: exams.length, regionCount: regions.length, byExam: rows(exams), byRegion: rows(regions) };
+}
+
+export async function opsDashboardMock(): Promise<OpsDashboardResponse> {
+  await wait(160);
+  return {
+    papers: { total: 7_462, uploaded: 24, processing: 118, ready: 7_320, error: 0 },
+    grading: { total: 48_320, graded: 41_386, conflicts: 37 },
+    schools: [
+      { id: "school-1", name: "ES Camilo Castelo Branco", region: "North", papers: 412, ready: 412, totalResponses: 2_472, gradedResponses: 2_274 },
+      { id: "school-2", name: "ES Quinta das Flores", region: "Centre", papers: 367, ready: 363, totalResponses: 2_202, gradedResponses: 1_916 },
+      { id: "school-3", name: "ES do Restelo", region: "Lisbon", papers: 521, ready: 521, totalResponses: 3_126, gradedResponses: 2_626 },
+      { id: "school-4", name: "ES Manuel Teixeira Gomes", region: "Algarve", papers: 289, ready: 277, totalResponses: 1_734, gradedResponses: 1_231 },
+      { id: "school-5", name: "ES Antero de Quental", region: "Azores", papers: 198, ready: 194, totalResponses: 1_188, gradedResponses: 903 },
+    ],
+    incidents: [
+      { id: "INC-1442", ts: Date.now() - 18 * 60_000, type: "pipeline", message: "Eight pages were requeued to an alternate processing region.", severity: "warning", resolved: false },
+      { id: "INC-1438", ts: Date.now() - 29 * 60_000, type: "pipeline", message: "The North correction backlog returned below the five-minute target.", severity: "info", resolved: true },
+      { id: "INC-1431", ts: Date.now() - 52 * 60_000, type: "integrity", message: "A duplicate response signal was routed to the examinations board.", severity: "info", resolved: true },
+    ],
+  };
+}
+
 export async function resultsMock(examNumber: string): Promise<ResultsPayload> {
   await wait(720);
   if (examNumber.replace(/\s/g, "") !== "2026000001") {
@@ -162,10 +213,9 @@ export async function resultsMock(examNumber: string): Promise<ResultsPayload> {
       school: "Escola Secundaria do Restelo",
     },
     grades: [
-      { subject: "Mathematics A", code: "635", grade: 17.8, max: 20, status: "Published" },
-      { subject: "Physics and Chemistry A", code: "715", grade: 16.4, max: 20, status: "Published" },
-      { subject: "Portuguese", code: "639", grade: 18.1, max: 20, status: "Published" },
+      { subject: "Mathematics A", code: "635", grade: 17.8, max: 20, status: "Published", pdfUrl: "/corrected-exam-demo.pdf" },
+      { subject: "Physics and Chemistry A", code: "715", grade: 16.4, max: 20, status: "Published", pdfUrl: "/corrected-exam-demo.pdf" },
+      { subject: "Portuguese", code: "639", grade: 18.1, max: 20, status: "Published", pdfUrl: "/corrected-exam-demo.pdf" },
     ],
-    pdfUrl: "/corrected-exam-demo.pdf",
   };
 }

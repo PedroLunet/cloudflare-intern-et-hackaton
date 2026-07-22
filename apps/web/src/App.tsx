@@ -1,36 +1,24 @@
-import { AnimatePresence, motion } from "framer-motion";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { lazy, Suspense } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
-import { GradePage } from "./pages/GradePage";
-import { LivePage } from "./pages/LivePage";
-import { OpsPage } from "./pages/OpsPage";
-import { ResultsPage } from "./pages/ResultsPage";
 
-const pageMotion = {
-  initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: -6 },
-  transition: { duration: 0.22, ease: "easeOut" as const },
-};
-
-function RoutedPage({ children }: { children: React.ReactNode }) {
-  return <motion.div {...pageMotion}>{children}</motion.div>;
-}
+const GradePage = lazy(() => import("./pages/GradePage").then((module) => ({ default: module.GradePage })));
+const LivePage = lazy(() => import("./pages/LivePage").then((module) => ({ default: module.LivePage })));
+const OpsPage = lazy(() => import("./pages/OpsPage").then((module) => ({ default: module.OpsPage })));
+const ResultsPage = lazy(() => import("./pages/ResultsPage").then((module) => ({ default: module.ResultsPage })));
 
 export function App() {
-  const location = useLocation();
-
   return (
     <AppShell>
-      <AnimatePresence mode="wait">
-        <Routes location={location} key={location.pathname}>
-          <Route path="/grade" element={<RoutedPage><GradePage /></RoutedPage>} />
-          <Route path="/live" element={<RoutedPage><LivePage /></RoutedPage>} />
-          <Route path="/ops" element={<RoutedPage><OpsPage /></RoutedPage>} />
-          <Route path="/results" element={<RoutedPage><ResultsPage /></RoutedPage>} />
+      <Suspense fallback={<div className="route-loader" role="status"><span className="pulse-dot" />Loading workspace...</div>}>
+        <Routes>
+          <Route path="/grade" element={<GradePage />} />
+          <Route path="/live" element={<LivePage />} />
+          <Route path="/ops" element={<OpsPage />} />
+          <Route path="/results" element={<ResultsPage />} />
           <Route path="*" element={<Navigate to="/live" replace />} />
         </Routes>
-      </AnimatePresence>
+      </Suspense>
     </AppShell>
   );
 }

@@ -1,11 +1,11 @@
-import { createApiClient, type ProgressSnapshot, type StudentResponse } from "@exam/shared";
-import { auditMock, claimMock, itemReference, progressMock, resultsMock, submitMock } from "./mock";
+import { createApiClient, type LiveDashboardResponse, type OpsDashboardResponse, type ProgressSnapshot, type StudentResponse } from "@exam/shared";
+import { auditMock, claimMock, itemReference, liveDashboardMock, opsDashboardMock, progressMock, resultsMock, submitMock } from "./mock";
 import type { AuditVerification, ResultsPayload } from "./types";
 
 export type { AuditVerification, ResultsPayload } from "./types";
 export { itemReference };
 
-export const isMockMode = import.meta.env.VITE_MOCK !== "false";
+export const isMockMode = import.meta.env.VITE_MOCK === "true";
 const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
 const realClient = createApiClient({ baseUrl: API_BASE });
 
@@ -29,61 +29,73 @@ export async function verifyAudit(): Promise<AuditVerification> {
   return realClient.verifyAudit();
 }
 
+export async function getLiveDashboard(): Promise<LiveDashboardResponse> {
+  if (isMockMode) return liveDashboardMock();
+  return realClient.liveDashboard();
+}
+
+export async function getOpsDashboard(): Promise<OpsDashboardResponse> {
+  if (isMockMode) return opsDashboardMock();
+  return realClient.opsDashboard();
+}
+
 export async function lookupResults(examNumber: string, token: string): Promise<ResultsPayload> {
   if (isMockMode) return resultsMock(examNumber);
-  const payload = await realClient.results({ examNumber, token });
-  return {
-    student: {
-      name: String(payload.student.name ?? ""),
-      examNumber: String(payload.student.examNumber ?? examNumber),
-      school: String(payload.student.school ?? ""),
-    },
-    grades: payload.grades.map((grade) => ({
-      subject: String(grade.subject ?? ""),
-      code: String(grade.code ?? ""),
-      grade: Number(grade.grade ?? 0),
-      max: Number(grade.max ?? 20),
-      status: String(grade.status ?? "Published"),
-    })),
-    pdfUrl: payload.pdfUrl,
-  };
+  return realClient.results({ examNumber, token });
 }
 
 export function subscribeToProgress(
   examId: string,
   onSnapshot: (snapshot: ProgressSnapshot) => void,
   onConnectionChange?: (mode: "stream" | "poll") => void,
+  onError?: (error: Error) => void,
 ): () => void {
   let stopped = false;
   let pollTimer: number | undefined;
   let socket: WebSocket | undefined;
 
-  const emitPoll = () => {
-    void getProgress(examId).then((snapshot) => {
+  const emitPoll = async () => {
+    try {
+      const snapshot = await getProgress(examId);
       if (!stopped) onSnapshot(snapshot);
-    });
+    } catch (error) {
+      if (!stopped) onError?.(error instanceof Error ? error : new Error("Unable to load progress."));
+    }
   };
 
   if (isMockMode) {
     onConnectionChange?.("stream");
-    emitPoll();
-    pollTimer = window.setInterval(emitPoll, 1000);
+    void emitPoll();
+    pollTimer = window.setInterval(() => void emitPoll(), 1000);
   } else {
     const startPolling = () => {
       if (stopped || pollTimer !== undefined) return;
       onConnectionChange?.("poll");
-      emitPoll();
-      pollTimer = window.setInterval(emitPoll, 1000);
+      void emitPoll();
+      pollTimer = window.setInterval(() => void emitPoll(), 1000);
     };
 
-    try {
-      socket = realClient.connectProgress(examId, onSnapshot);
-      socket.onopen = () => onConnectionChange?.("stream");
-      socket.onerror = startPolling;
-      socket.onclose = startPolling;
-    } catch {
-      startPolling();
-    }
+    void getProgress(examId)
+      .then((snapshot) => {
+        if (stopped) return;
+        onSnapshot(snapshot);
+        try {
+          socket = realClient.connectProgress(examId, onSnapshot);
+          socket.onopen = () => {
+            if (pollTimer !== undefined) window.clearInterval(pollTimer);
+            pollTimer = undefined;
+            onConnectionChange?.("stream");
+          };
+          socket.onerror = startPolling;
+          socket.onclose = startPolling;
+        } catch {
+          startPolling();
+        }
+      })
+      .catch((error) => {
+        onError?.(error instanceof Error ? error : new Error("Unable to load progress."));
+        startPolling();
+      });
   }
 
   return () => {

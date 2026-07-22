@@ -46,7 +46,7 @@ export interface Env {
   AI?: Ai;
   ANSWERS?: VectorizeIndex;
   IMAGES?: ImagesBinding;
-  BROWSER?: Fetcher;
+  BROWSER?: BrowserRun;
   METRICS?: AnalyticsEngineDataset;
   ASSETS?: Fetcher;
   LEGACY_DB?: Hyperdrive;
@@ -56,4 +56,6 @@ export interface Env {
   AI_GATEWAY_ID?: string;
   ACCOUNT_ID?: string;
   CONFLICT_THRESHOLD?: string;
+  POLICY_AUD?: string;
+  TEAM_DOMAIN?: string;
 }

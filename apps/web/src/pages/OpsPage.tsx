@@ -1,105 +1,132 @@
-import { motion } from "framer-motion";
-import { useState } from "react";
-import { Badge, MetricCard, PageHeader, ProgressBar } from "../components/Primitives";
+import type { OpsDashboardResponse } from "@exam/shared";
+import { Button } from "@cloudflare/kumo/components/button";
+import { WarningCircleIcon } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
+import { getOpsDashboard } from "../api";
+import { Badge, PageHeader, ProgressBar } from "../components/Primitives";
 
-const pipeline = [
-  { label: "Uploaded", value: 7_462, detail: "100%", state: "complete" },
-  { label: "Processing", value: 118, detail: "1.6%", state: "active" },
-  { label: "Ready", value: 7_320, detail: "98.1%", state: "complete" },
-  { label: "Graded", value: 6_228, detail: "83.5%", state: "active" },
-];
-
-const schools = [
-  { name: "ES Camilo Castelo Branco", region: "North", papers: 412, ready: 100, graded: 92, status: "On track" },
-  { name: "ES Quinta das Flores", region: "Centre", papers: 367, ready: 99, graded: 87, status: "On track" },
-  { name: "ES do Restelo", region: "Lisbon", papers: 521, ready: 100, graded: 84, status: "On track" },
-  { name: "ES Manuel Teixeira Gomes", region: "Algarve", papers: 289, ready: 96, graded: 71, status: "Watch" },
-  { name: "ES Antero de Quental", region: "Azores", papers: 198, ready: 98, graded: 76, status: "Watch" },
-];
-
-const incidents = [
-  { time: "10:42", title: "Scan retry threshold exceeded", detail: "School 1442 / 8 pages requeued to alternate processing region", level: "warning" },
-  { time: "10:31", title: "Regional backlog cleared", detail: "North correction pool returned below 5-minute target", level: "success" },
-  { time: "10:08", title: "Duplicate response under review", detail: "Cross-region integrity signal routed to the examinations board", level: "neutral" },
-];
+const incidentTitles: Record<OpsDashboardResponse["incidents"][number]["type"], string> = {
+  pipeline: "Pipeline event",
+  security: "Security event",
+  integrity: "Integrity review",
+  deadline: "Deadline event",
+  delivery: "Delivery event",
+};
 
 export function OpsPage() {
-  const [deadlineExtended, setDeadlineExtended] = useState(false);
+  const [dashboard, setDashboard] = useState<OpsDashboardResponse | null>(null);
+  const [error, setError] = useState("");
+  const [incidentConsoleOpen, setIncidentConsoleOpen] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    setError("");
+    void getOpsDashboard()
+      .then(setDashboard)
+      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : "Unable to load operations data."));
+  }, [reloadKey]);
+
+  if (!dashboard) {
+    return (
+      <div className="page ops-page">
+        <PageHeader eyebrow="Ministry operations" title="Examination operations" description="Monitor intake, correction readiness, and exceptions across examination centres." />
+        {error ? (
+          <section className="load-error surface" role="alert">
+            <WarningCircleIcon aria-hidden="true" size={30} />
+            <h2>Operations data is unavailable</h2>
+            <p>{error}</p>
+            <Button onClick={() => setReloadKey((key) => key + 1)} variant="secondary">Try again</Button>
+          </section>
+        ) : <div className="page-loader" role="status"><span className="pulse-dot" />Loading operations data...</div>}
+      </div>
+    );
+  }
+
+  const readyRate = dashboard.papers.total ? (dashboard.papers.ready / dashboard.papers.total) * 100 : 0;
+  const gradedRate = dashboard.grading.total ? (dashboard.grading.graded / dashboard.grading.total) * 100 : 0;
+  const openIncidents = dashboard.incidents.filter((incident) => !incident.resolved);
+  const highlightedIncident = openIncidents[0] ?? dashboard.incidents[0];
+  const pipeline = [
+    { label: "Received", value: dashboard.papers.total, detail: "100%", state: "complete" },
+    { label: "Processing", value: dashboard.papers.processing, detail: `${dashboard.papers.total ? ((dashboard.papers.processing / dashboard.papers.total) * 100).toFixed(1) : "0.0"}%`, state: dashboard.papers.processing ? "active" : "complete" },
+    { label: "Ready", value: dashboard.papers.ready, detail: `${readyRate.toFixed(1)}%`, state: dashboard.papers.error ? "active" : "complete" },
+    { label: "Graded", value: dashboard.grading.graded, detail: `${gradedRate.toFixed(1)}%`, state: gradedRate === 100 ? "complete" : "active" },
+  ];
+  const schools = dashboard.schools.map((school) => {
+    const ready = school.papers ? Math.round((school.ready / school.papers) * 100) : 0;
+    const graded = school.totalResponses ? Math.round((school.gradedResponses / school.totalResponses) * 100) : 0;
+    return { ...school, readyPercent: ready, gradedPercent: graded, status: ready >= 95 && graded >= 75 ? "On track" : "Watch" };
+  });
+
+  function exportReport() {
+    const rows = [
+      ["School", "Region", "Papers", "Ready", "Graded", "Status"],
+      ...schools.map((school) => [school.name, school.region, school.papers, school.readyPercent, school.gradedPercent, school.status]),
+    ];
+    const csv = rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "examination-centres-report.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
 
   return (
     <div className="page ops-page">
       <PageHeader
-        eyebrow="Ministry command centre"
+        eyebrow="Ministry operations"
         title="Examination operations"
-        description="Ingestion, correction capacity, and incident posture across every examination centre."
-        actions={
-          <button className="button button-secondary" onClick={() => setDeadlineExtended(true)} disabled={deadlineExtended}>
-            {deadlineExtended ? "Extension staged for approval" : "Extend correction deadline"}
-          </button>
-        }
+        description="Monitor intake, correction readiness, and exceptions across examination centres."
+        actions={<Badge tone={openIncidents.length ? "warning" : "success"}>{openIncidents.length ? `${openIncidents.length} open incident${openIncidents.length === 1 ? "" : "s"}` : "No open incidents"}</Badge>}
       />
 
-      {deadlineExtended && (
-        <motion.div className="notice notice-success" initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }}>
-          Draft extension created for 24 July, 18:00. Dual authorization is required before publication.
-        </motion.div>
-      )}
+      <section className="ops-stat-strip surface" aria-label="Operational metrics">
+        <div><span>Papers received</span><strong>{dashboard.papers.total.toLocaleString()}</strong><small>Across {schools.length} centres</small></div>
+        <div><span>Papers ready</span><strong>{readyRate.toFixed(1)}%</strong><small>{dashboard.papers.ready.toLocaleString()} ready</small></div>
+        <div><span>Responses graded</span><strong>{gradedRate.toFixed(1)}%</strong><small>{dashboard.grading.graded.toLocaleString()} final</small></div>
+        <div><span>Conflicts</span><strong>{dashboard.grading.conflicts.toLocaleString()}</strong><small>Awaiting review</small></div>
+      </section>
 
-      <div className="ops-metrics">
-        <MetricCard label="Papers received" value="7,462" detail="99.4% of expected volume" tone="teal" />
-        <MetricCard label="Queue latency p95" value="1.8s" detail="Target below 5 seconds" />
-        <MetricCard label="Processing retries" value="34" detail="All durable and recovering" tone="orange" />
-        <MetricCard label="Service availability" value="99.997%" detail="National correction window" />
-      </div>
-
-      <section className="panel pipeline-panel">
-        <div className="panel-heading">
-          <div>
-            <span className="eyebrow">Digitization workflow</span>
-            <h2>Paper pipeline</h2>
-          </div>
-          <Badge tone="success"><span className="pulse-dot" />Processing normally</Badge>
+      <section className="surface pipeline-panel">
+        <div className="surface-heading">
+          <div><span className="eyebrow">Digitization</span><h2>Paper pipeline</h2></div>
+          <Badge tone={dashboard.papers.error ? "warning" : "success"}>{dashboard.papers.error ? `${dashboard.papers.error} errors` : "Pipeline healthy"}</Badge>
         </div>
         <div className="pipeline-flow">
           {pipeline.map((stage, index) => (
             <div className={`pipeline-stage pipeline-${stage.state}`} key={stage.label}>
-              <div className="pipeline-index">0{index + 1}</div>
-              <span>{stage.label}</span>
+              <div className="pipeline-step"><span>{index + 1}</span>{index < pipeline.length - 1 && <i />}</div>
+              <span className="pipeline-label">{stage.label}</span>
               <strong>{stage.value.toLocaleString()}</strong>
               <small>{stage.detail} of intake</small>
-              {index < pipeline.length - 1 && <div className="pipeline-connector"><span /></div>}
             </div>
           ))}
         </div>
-        <div className="pipeline-foot">
-          <span>Upload integrity <strong>100%</strong></span>
-          <span>Image enhancement <strong>99.8%</strong></span>
-          <span>OCR transcript ready <strong>98.9%</strong></span>
-          <span>Assignment pools <strong>healthy</strong></span>
+        <div className="pipeline-diagnostics">
+          <span>Uploaded <strong>{dashboard.papers.uploaded.toLocaleString()}</strong></span>
+          <span>Processing <strong>{dashboard.papers.processing.toLocaleString()}</strong></span>
+          <span>Ready <strong>{dashboard.papers.ready.toLocaleString()}</strong></span>
+          <span>Errors <strong>{dashboard.papers.error.toLocaleString()}</strong></span>
         </div>
       </section>
 
       <div className="ops-grid">
-        <section className="panel school-panel">
-          <div className="panel-heading">
-            <div>
-              <span className="eyebrow">Centre readiness</span>
-              <h2>Schools and examination centres</h2>
-            </div>
-            <button className="text-button">Export report</button>
+        <section className="surface school-panel">
+          <div className="surface-heading">
+            <div><span className="eyebrow">Centre readiness</span><h2>Examination centres</h2></div>
+            <Button onClick={exportReport} size="xs" type="button" variant="ghost">Export report</Button>
           </div>
           <div className="table-wrap">
             <table>
-              <thead>
-                <tr><th>School</th><th>Papers</th><th>Ready</th><th>Graded</th><th>Status</th></tr>
-              </thead>
+              <thead><tr><th>School</th><th>Papers</th><th>Ready</th><th>Graded</th><th>Status</th></tr></thead>
               <tbody>
                 {schools.map((school) => (
-                  <tr key={school.name}>
+                  <tr key={school.id}>
                     <td data-label="School"><strong>{school.name}</strong><span>{school.region}</span></td>
                     <td data-label="Papers">{school.papers}</td>
-                    <td data-label="Ready">{school.ready}%</td>
-                    <td data-label="Graded"><div className="table-progress"><ProgressBar value={school.graded} /><span>{school.graded}%</span></div></td>
+                    <td data-label="Ready">{school.readyPercent}%</td>
+                    <td data-label="Graded"><div className="table-progress"><ProgressBar value={school.gradedPercent} /><span>{school.gradedPercent}%</span></div></td>
                     <td data-label="Status"><Badge tone={school.status === "On track" ? "success" : "warning"}>{school.status}</Badge></td>
                   </tr>
                 ))}
@@ -108,27 +135,39 @@ export function OpsPage() {
           </div>
         </section>
 
-        <aside className="panel incident-panel">
-          <div className="panel-heading">
-            <div>
-              <span className="eyebrow">Operational record</span>
-              <h2>Incidents</h2>
-            </div>
-            <Badge tone="warning">1 open</Badge>
+        <aside className="surface incident-panel">
+          <div className="surface-heading">
+            <div><span className="eyebrow">Operational record</span><h2>Incidents</h2></div>
+            <Badge tone={openIncidents.length ? "warning" : "success"}>{openIncidents.length} open</Badge>
           </div>
-          <div className="incident-list">
-            {incidents.map((incident) => (
-              <div className="incident-row" key={incident.time}>
-                <div className={`incident-line incident-${incident.level}`}><span /></div>
-                <div>
-                  <span className="incident-time">Today / {incident.time}</span>
-                  <strong>{incident.title}</strong>
-                  <p>{incident.detail}</p>
+          {dashboard.incidents.length ? (
+            <div className="incident-list">
+              {dashboard.incidents.map((incident) => (
+                <div className="incident-row" key={incident.id}>
+                  <div className={`incident-line incident-${incident.resolved ? "success" : "warning"}`}><span /></div>
+                  <div>
+                    <span className="incident-time">{new Date(incident.ts).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
+                    <strong>{incidentTitles[incident.type]}</strong>
+                    <p>{incident.message}</p>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-          <button className="button button-quiet button-full">Open incident console</button>
+              ))}
+            </div>
+          ) : <p className="empty-copy">No operational incidents have been recorded.</p>}
+          {highlightedIncident && (
+            <>
+              <Button aria-expanded={incidentConsoleOpen} className="button-full" onClick={() => setIncidentConsoleOpen((open) => !open)} type="button" variant="outline">
+                {incidentConsoleOpen ? "Close incident details" : "Open latest incident"}
+              </Button>
+              {incidentConsoleOpen && (
+                <div className="incident-console">
+                  <div><span>{highlightedIncident.id}</span><strong>{highlightedIncident.resolved ? "Resolved" : "Open"}</strong></div>
+                  <p>{highlightedIncident.message}</p>
+                  <div className="incident-console-meta"><span>Type / {highlightedIncident.type}</span><span>Severity / {highlightedIncident.severity}</span></div>
+                </div>
+              )}
+            </>
+          )}
         </aside>
       </div>
     </div>

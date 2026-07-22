@@ -10,6 +10,7 @@ export interface ResultGrade {
   grade: number;
   max: number;
   status: string;
+  pdfUrl: string;
 }
 
 export interface ResultsPayload {
@@ -19,5 +20,4 @@ export interface ResultsPayload {
     school: string;
   };
   grades: ResultGrade[];
-  pdfUrl: string;
 }

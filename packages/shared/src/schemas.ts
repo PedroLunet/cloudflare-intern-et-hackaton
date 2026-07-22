@@ -111,6 +111,8 @@ export const auditEntrySchema: z.ZodType<AuditEntry> = z
 
 export const ingestRequestSchema = z
   .object({
+    examId: idSchema,
+    studentId: idSchema,
     scan: z.custom<File>(
       (value) => typeof File !== "undefined" && value instanceof File,
       "scan must be a file",
@@ -150,6 +152,68 @@ export const progressResponseSchema = progressSnapshotSchema;
 export const progressWebSocketRequestSchema = progressRequestSchema;
 export const progressWebSocketResponseSchema = progressSnapshotSchema;
 
+const completionBreakdownSchema = z
+  .object({
+    id: idSchema,
+    name: z.string().min(1),
+    detail: z.string().min(1),
+    papers: countSchema,
+    total: countSchema,
+    graded: countSchema,
+    conflicts: countSchema,
+  })
+  .strict();
+
+export const liveDashboardResponseSchema = z
+  .object({
+    paperCount: countSchema,
+    examCount: countSchema,
+    regionCount: countSchema,
+    byExam: z.array(completionBreakdownSchema),
+    byRegion: z.array(completionBreakdownSchema),
+  })
+  .strict();
+
+const opsSchoolSchema = z
+  .object({
+    id: idSchema,
+    name: z.string().min(1),
+    region: z.string().min(1),
+    papers: countSchema,
+    ready: countSchema,
+    totalResponses: countSchema,
+    gradedResponses: countSchema,
+  })
+  .strict();
+
+const opsIncidentSchema = z
+  .object({
+    id: idSchema,
+    ts: countSchema,
+    type: z.enum(["pipeline", "security", "integrity", "deadline", "delivery"]),
+    message: z.string().min(1),
+    severity: z.enum(["info", "warning", "critical"]),
+    resolved: z.boolean(),
+  })
+  .strict();
+
+export const opsDashboardResponseSchema = z
+  .object({
+    papers: z
+      .object({
+        total: countSchema,
+        uploaded: countSchema,
+        processing: countSchema,
+        ready: countSchema,
+        error: countSchema,
+      })
+      .strict(),
+    grading: z.object({ total: countSchema, graded: countSchema, conflicts: countSchema }).strict(),
+    schools: z.array(opsSchoolSchema),
+    incidents: z.array(opsIncidentSchema),
+  })
+  .strict();
+
 export const publishRequestSchema = z.object({ examId: idSchema }).strict();
 export const publishResponseSchema = z
   .object({
@@ -177,8 +241,6 @@ export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
   ]),
 );
 
-const jsonObjectSchema = z.record(z.string(), jsonValueSchema);
-
 export const resultsRequestSchema = z
   .object({
     examNumber: z.string().min(1),
@@ -187,9 +249,25 @@ export const resultsRequestSchema = z
   .strict();
 export const resultsResponseSchema = z
   .object({
-    student: jsonObjectSchema,
-    grades: z.array(jsonObjectSchema),
-    pdfUrl: z.string().min(1),
+    student: z
+      .object({
+        name: z.string().min(1),
+        examNumber: z.string().min(1),
+        school: z.string().min(1),
+      })
+      .strict(),
+    grades: z.array(
+      z
+        .object({
+          subject: z.string().min(1),
+          code: z.string().min(1),
+          grade: scoreSchema,
+          max: scoreSchema,
+          status: z.string().min(1),
+          pdfUrl: z.string().min(1),
+        })
+        .strict(),
+    ),
   })
   .strict();
 
@@ -211,6 +289,8 @@ export const apiSchemas = {
     request: progressWebSocketRequestSchema,
     response: progressWebSocketResponseSchema,
   },
+  liveDashboard: { request: z.object({}).strict(), response: liveDashboardResponseSchema },
+  opsDashboard: { request: z.object({}).strict(), response: opsDashboardResponseSchema },
   publish: { request: publishRequestSchema, response: publishResponseSchema },
   results: { request: resultsRequestSchema, response: resultsResponseSchema },
   auditVerify: { request: auditVerifyRequestSchema, response: auditVerifyResponseSchema },
@@ -223,6 +303,8 @@ export type GradeClaimResponse = z.infer<typeof gradeClaimResponseSchema>;
 export type GradeSubmitRequest = z.infer<typeof gradeSubmitRequestSchema>;
 export type GradeSubmitResponse = z.infer<typeof gradeSubmitResponseSchema>;
 export type ProgressRequest = z.infer<typeof progressRequestSchema>;
+export type LiveDashboardResponse = z.infer<typeof liveDashboardResponseSchema>;
+export type OpsDashboardResponse = z.infer<typeof opsDashboardResponseSchema>;
 export type PublishRequest = z.infer<typeof publishRequestSchema>;
 export type PublishResponse = z.infer<typeof publishResponseSchema>;
 export type ResultsRequest = z.infer<typeof resultsRequestSchema>;

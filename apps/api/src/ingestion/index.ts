@@ -6,20 +6,15 @@ export interface AcceptedIngestion {
   workflowId?: string;
 }
 
-function requiredText(form: FormData, key: string): string {
-  const value = form.get(key);
-  if (typeof value !== "string" || !value.trim()) throw new Error(`${key} is required`);
-  return value.trim();
-}
-
 export async function acceptIngestion(request: Request, env: Env): Promise<AcceptedIngestion> {
   const form = await request.formData();
-  const parsed = ingestRequestSchema.safeParse({ scan: form.get("scan") ?? form.get("file") });
-  if (!parsed.success) throw new Error("multipart scan file is required");
-  const { scan } = parsed.data;
-
-  const examId = requiredText(form, "examId");
-  const studentId = requiredText(form, "studentId");
+  const parsed = ingestRequestSchema.safeParse({
+    examId: form.get("examId"),
+    studentId: form.get("studentId"),
+    scan: form.get("scan") ?? form.get("file"),
+  });
+  if (!parsed.success) throw new Error("multipart scan file, examId, and studentId are required");
+  const { examId, scan, studentId } = parsed.data;
   const paperId = crypto.randomUUID();
   const scanKey = `exams/${examId}/papers/${paperId}/${scan.name || "scan"}`;
 

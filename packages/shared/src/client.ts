@@ -8,6 +8,8 @@ import {
   gradeSubmitResponseSchema,
   ingestRequestSchema,
   ingestResponseSchema,
+  liveDashboardResponseSchema,
+  opsDashboardResponseSchema,
   progressRequestSchema,
   progressResponseSchema,
   progressWebSocketResponseSchema,
@@ -32,7 +34,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
 
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
-      throw new Error(`API request failed (${response.status})${detail ? `: ${detail}` : ""}`);
+      let message = detail;
+      try {
+        const parsed = JSON.parse(detail) as { error?: unknown };
+        if (typeof parsed.error === "string") message = parsed.error;
+      } catch {
+        // Preserve non-JSON response text from proxies and upstream services.
+      }
+      throw new Error(message || `API request failed (${response.status})`);
     }
 
     return schema.parse(await response.json());
@@ -56,10 +65,12 @@ export function createApiClient(options: ApiClientOptions = {}) {
   }
 
   return {
-    ingest(scan: File, signal?: AbortSignal) {
-      const input = ingestRequestSchema.parse({ scan });
+    ingest(scan: File, examId: string, studentId: string, signal?: AbortSignal) {
+      const input = ingestRequestSchema.parse({ scan, examId, studentId });
       const body = new FormData();
       body.set("scan", input.scan);
+      body.set("examId", input.examId);
+      body.set("studentId", input.studentId);
 
       return request("/api/ingest", ingestResponseSchema, { method: "POST", body, signal });
     },
@@ -88,6 +99,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
       const query = progressRequestSchema.parse({ examId });
       const params = new URLSearchParams(query);
       return request(`/api/progress?${params}`, progressResponseSchema, { signal });
+    },
+
+    liveDashboard(signal?: AbortSignal) {
+      return request("/api/live", liveDashboardResponseSchema, { signal });
+    },
+
+    opsDashboard(signal?: AbortSignal) {
+      return request("/api/ops", opsDashboardResponseSchema, { signal });
     },
 
     connectProgress(examId: string, onSnapshot: (snapshot: ProgressSnapshot) => void) {

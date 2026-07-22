@@ -16,7 +16,7 @@ interface Window {
       container: HTMLElement,
       options: {
         sitekey: string;
-        theme: "dark";
+        theme: "light" | "dark" | "auto";
         callback: (token: string) => void;
         "expired-callback": () => void;
       },

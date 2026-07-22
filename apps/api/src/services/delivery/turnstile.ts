@@ -12,7 +12,7 @@ export async function verifyTurnstile(
   remoteIp?: string,
 ): Promise<TurnstileResult> {
   if (!env.TURNSTILE_SECRET) {
-    return { verified: true, configured: false, errors: [] };
+    return { verified: false, configured: false, errors: ["missing-secret"] };
   }
 
   const body = new FormData();

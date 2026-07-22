@@ -9,7 +9,7 @@ We rebuild Portugal's failed 2026 national-exam platform on Cloudflare's edge:
 original's failures become architecturally impossible, plus the fairness, integrity, and transparency it
 never had. **No AI grading — humans grade; the platform guarantees exclusivity, fairness, scale, and trust.**
 
-- Stack: **Hono + React (Vite) on Workers Assets**, **Drizzle + D1**. One Worker serves API + web.
+- Stack: **Hono + React (_) on Workers Assets**, **Drizzle + D1**. One Worker serves API + web.
 - Judged on: **polished core + breadth of Cloudflare products** (~22 products, each with a real job).
 - The core demo that MUST work: **two teachers race for the same answer → one is atomically locked
   out** (Durable Objects), teacher **grades it manually**, and a **live transparency dashboard** ticks up.

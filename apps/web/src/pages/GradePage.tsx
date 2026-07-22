@@ -1,6 +1,10 @@
 import type { StudentResponse } from "@exam/shared";
-import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { Button } from "@cloudflare/kumo/components/button";
+import { Empty } from "@cloudflare/kumo/components/empty";
+import { Input } from "@cloudflare/kumo/components/input";
+import { Select } from "@cloudflare/kumo/components/select";
+import { FileTextIcon, LockKeyIcon } from "@phosphor-icons/react";
+import { useEffect, useRef, useState } from "react";
 import { claimResponse, itemReference, submitGrade } from "../api";
 import { Badge, PageHeader } from "../components/Primitives";
 
@@ -13,10 +17,7 @@ const graders = [
 function ScanCrop({ response }: { response: StudentResponse }) {
   return (
     <div className="scan-stage">
-      <div className="scan-toolbar">
-        <span>Enhanced crop / Item 03</span>
-        <span>300 DPI / Deskewed</span>
-      </div>
+      <div className="scan-meta"><span>Enhanced crop</span><span>300 DPI / deskewed</span></div>
       <div className="scan-paper">
         <svg viewBox="0 0 960 540" role="img" aria-label={`Scanned handwritten answer from ${response.studentAlias}`}>
           <defs>
@@ -56,8 +57,8 @@ function ScanCrop({ response }: { response: StudentResponse }) {
         </svg>
       </div>
       <div className="scan-footer">
-        <span><span className="status-dot status-dot-good" />Image checks passed</span>
-        <span>Source retained in immutable storage</span>
+        <span><span className="status-dot" />Image checks passed</span>
+        <span>Original scan retained</span>
       </div>
     </div>
   );
@@ -71,9 +72,11 @@ export function GradePage() {
   const [showTranscript, setShowTranscript] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "warning" | "danger"; text: string } | null>(null);
+  const scoreInputRef = useRef<HTMLInputElement>(null);
 
   const grader = graders.find((candidate) => candidate.id === graderId) ?? graders[0];
   const owner = graders.find((candidate) => candidate.id === lockOwner);
+  const challenger = graders.find((candidate) => candidate.id !== lockOwner && candidate.role === "Teacher");
   const lockedByAnother = Boolean(response && lockOwner && lockOwner !== graderId);
 
   async function claimNext() {
@@ -123,6 +126,10 @@ export function GradePage() {
   }
 
   useEffect(() => {
+    if (response && !lockedByAnother) scoreInputRef.current?.focus();
+  }, [lockedByAnother, response]);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || busy) return;
       const targetIsInput = event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement;
@@ -133,8 +140,11 @@ export function GradePage() {
       } else if (event.key.toLowerCase() === "n" && !targetIsInput && !response) {
         event.preventDefault();
         void claimNext();
-      } else if (/^[0-6]$/.test(event.key) && !targetIsInput && response && !lockedByAnother) {
-        setScore(event.key);
+      } else if (/^\d$/.test(event.key) && !targetIsInput && response && !lockedByAnother) {
+        setScore((current) => {
+          const candidate = `${current}${event.key}`.replace(/^0+(?=\d)/, "");
+          return Number(candidate) <= itemReference.maxScore ? candidate : event.key;
+        });
       }
     };
 
@@ -145,158 +155,138 @@ export function GradePage() {
   return (
     <div className="page grade-page">
       <PageHeader
-        eyebrow="Secure correction workspace"
-        title="Manual grading console"
-        description="Grade one anonymized response at a time against the published marking standard."
+        eyebrow="Correction / Mathematics A"
+        title="Grade responses"
+        description="Review the original answer, apply the published rubric, and submit one final mark."
         actions={
-          <label className="grader-switch">
-            <span>Active grader</span>
-            <select value={graderId} onChange={(event) => setGraderId(event.target.value)}>
-              {graders.map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>{candidate.name} - {candidate.role}</option>
-              ))}
-            </select>
-          </label>
+          <Select
+            className="grader-select"
+            items={Object.fromEntries(graders.map((candidate) => [candidate.id, `${candidate.name} · ${candidate.role}`]))}
+            label="Active grader"
+            onValueChange={(value) => value && setGraderId(String(value))}
+            size="sm"
+            value={graderId}
+          />
         }
       />
 
-      <div className="grade-status-strip">
-        <span><span className="status-dot status-dot-good" />Pool operational</span>
-        <span>Blind double-marking</span>
+      <div className="task-bar">
+        <div><span className="status-dot" /><strong>Pool open</strong></div>
         <span>Item {itemReference.number}</span>
+        <span>Blind marking</span>
         <span>{grader.load} completed today</span>
-        <span className="keyboard-hint"><kbd>N</kbd> claim next <kbd>Enter</kbd> submit</span>
+        <span className="keyboard-hint"><kbd>N</kbd> next <kbd>Enter</kbd> submit</span>
       </div>
 
-      <AnimatePresence>
-        {notice && (
-          <motion.div className={`notice notice-${notice.tone}`} initial={{ opacity: 0, y: -5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-            {notice.text}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {notice && <div aria-live="polite" className={`notice notice-${notice.tone}`} role="status">{notice.text}</div>}
 
       {!response ? (
-        <motion.section className="claim-panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-          <div className="claim-mark" aria-hidden="true"><span>07</span></div>
-          <span className="eyebrow">Mathematics A / Item 03</span>
-          <h2>Ready for the next response?</h2>
-          <p>The assignment service will atomically reserve one answer. No other grader can view or alter it while your lock is active.</p>
-          <button className="button button-primary button-large" onClick={() => void claimNext()} disabled={busy}>
-            {busy ? "Securing answer..." : "Claim next answer"}
-          </button>
-          <span className="claim-queue">286 answers available / median wait 32 ms</span>
-        </motion.section>
+        <section className="claim-panel">
+          <Empty
+            className="claim-empty"
+            contents={
+              <Button loading={busy} onClick={() => void claimNext()} size="lg" variant="primary">
+                {busy ? "Securing response..." : "Claim next response"}
+              </Button>
+            }
+            description="A response will be assigned exclusively to you until its score is submitted."
+            icon={<FileTextIcon aria-hidden="true" size={42} weight="light" />}
+            size="lg"
+            title="Ready to continue"
+          />
+          <p className="claim-queue">286 responses available · median wait 32 ms</p>
+        </section>
       ) : (
         <div className="grade-workspace">
-          <section className="scan-column panel">
-            <div className="panel-heading scan-heading">
+          <section className="response-surface surface">
+            <div className="surface-heading">
               <div>
                 <span className="eyebrow">Anonymized response</span>
                 <h2>{response.studentAlias}</h2>
+                <p>{response.id} · Item {itemReference.number}</p>
               </div>
-              <Badge tone={lockedByAnother ? "warning" : "success"}>
-                {lockedByAnother ? `Locked to ${owner?.name ?? "another grader"}` : "Locked to you"}
-              </Badge>
+              <div className="lock-actions">
+                <Badge tone={lockedByAnother ? "warning" : "success"}>
+                  {lockedByAnother ? `Locked to ${owner?.name ?? "another grader"}` : "Locked to you"}
+                </Badge>
+                {!lockedByAnother && challenger && (
+                  <button
+                    className="quiet-link"
+                    disabled={busy}
+                    onClick={() => {
+                      setGraderId(challenger.id);
+                      setNotice({ tone: "warning", text: `${challenger.name} was denied access. ${owner?.name ?? grader.name}'s lock remains intact.` });
+                    }}
+                    type="button"
+                  >
+                    Test lock
+                  </button>
+                )}
+              </div>
             </div>
 
             <ScanCrop response={response} />
 
             <div className="transcript-section">
-              <button
-                type="button"
-                className="transcript-toggle"
-                aria-expanded={showTranscript}
-                onClick={() => setShowTranscript((visible) => !visible)}
-              >
-                <span>
-                  <strong>OCR transcript assist</strong>
-                  <small>Reading aid only. The scan remains the source.</small>
-                </span>
-                <span>{showTranscript ? "Hide" : "Show"}</span>
+              <button className="transcript-toggle" aria-expanded={showTranscript} onClick={() => setShowTranscript((visible) => !visible)} type="button">
+                <span><strong>OCR reading aid</strong><small>The original scan remains authoritative.</small></span>
+                <span>{showTranscript ? "Hide" : "View transcript"}</span>
               </button>
-              <AnimatePresence initial={false}>
-                {showTranscript && (
-                  <motion.div className="transcript-copy" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
-                    <p>{response.ocrText}</p>
-                    <span>Confidence 96.4% / preserve mathematical notation</span>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {showTranscript && <div className="transcript-copy"><p>{response.ocrText}</p><span>96.4% confidence · mathematical notation preserved</span></div>}
             </div>
 
             {lockedByAnother && (
               <div className="lock-overlay">
-                <div className="lock-symbol" aria-hidden="true" />
-                <span className="eyebrow">Exclusive assignment protected</span>
-                <h3>{owner?.name ?? "Another grader"} holds this answer</h3>
-                <p>Your grader switch was detected. The active lock prevents duplicate or overwritten work.</p>
-                <button className="button button-secondary" onClick={() => lockOwner && setGraderId(lockOwner)}>Return to lock holder</button>
+                <LockKeyIcon aria-hidden="true" size={38} weight="light" />
+                <h3>{owner?.name ?? "Another grader"} holds this response</h3>
+                <p>The active assignment prevents duplicate or overwritten work.</p>
+                <Button onClick={() => lockOwner && setGraderId(lockOwner)} variant="secondary">Return to lock holder</Button>
               </div>
             )}
           </section>
 
-          <aside className="rubric-column">
-            <section className="panel rubric-panel">
-              <div className="panel-heading">
-                <div>
-                  <span className="eyebrow">Published standard</span>
-                  <h2>Rubric</h2>
-                </div>
-                <span className="max-score">{itemReference.maxScore} marks</span>
-              </div>
-              <p className="rubric-copy">{itemReference.rubric}</p>
-              <div className="anchor-list">
-                {itemReference.anchors.map((anchor) => (
-                  <div className="anchor-row" key={anchor.score}>
-                    <span>{anchor.score}</span>
-                    <p>{anchor.answer}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
+          <form className="grading-panel surface" onSubmit={(event) => { event.preventDefault(); void submitCurrent(); }}>
+            <div className="surface-heading grading-heading">
+              <div><span className="eyebrow">Published standard</span><h2>Score response</h2></div>
+              <Badge tone="neutral">{itemReference.maxScore} marks</Badge>
+            </div>
 
-            <form className="panel score-panel" onSubmit={(event) => { event.preventDefault(); void submitCurrent(); }}>
-              <div className="panel-heading">
-                <div>
-                  <span className="eyebrow">Your judgment</span>
-                  <h2>Manual score</h2>
-                </div>
-                <span className="score-denominator">/ {itemReference.maxScore}</span>
-              </div>
+            <p className="rubric-copy">{itemReference.rubric}</p>
+            <div className="anchor-list">
+              {itemReference.anchors.map((anchor) => (
+                <div className="anchor-row" key={anchor.score}><span>{anchor.score}</span><p>{anchor.answer}</p></div>
+              ))}
+            </div>
+
+            <div className="score-section">
               <div className="score-entry">
-                <input
+                <Input
                   aria-label={`Score out of ${itemReference.maxScore}`}
+                  className="score-input"
                   disabled={lockedByAnother || busy}
                   inputMode="numeric"
                   max={itemReference.maxScore}
                   min={0}
                   onChange={(event) => setScore(event.target.value)}
-                  placeholder="-"
+                  placeholder="—"
+                  ref={scoreInputRef}
+                  size="lg"
                   type="number"
                   value={score}
                 />
-                <span>marks</span>
+                <span>out of {itemReference.maxScore}</span>
               </div>
               <div className="score-buttons" aria-label="Quick score selection">
                 {Array.from({ length: itemReference.maxScore + 1 }, (_, value) => (
-                  <button
-                    className={score === String(value) ? "selected" : ""}
-                    disabled={lockedByAnother || busy}
-                    key={value}
-                    onClick={() => setScore(String(value))}
-                    type="button"
-                  >
-                    {value}
-                  </button>
+                  <button className={score === String(value) ? "selected" : ""} disabled={lockedByAnother || busy} key={value} onClick={() => setScore(String(value))} type="button">{value}</button>
                 ))}
               </div>
-              <button className="button button-primary button-full" disabled={lockedByAnother || busy || score === ""} type="submit">
-                {busy ? "Sealing score..." : "Submit score and lock next"}
-              </button>
-              <p className="blind-note"><span aria-hidden="true">B</span> Blind pass: prior marks are never shown.</p>
-            </form>
-          </aside>
+              <Button className="button-full" disabled={lockedByAnother || busy || score === ""} loading={busy} type="submit" variant="primary">
+                {busy ? "Submitting score..." : "Submit and open next"}
+              </Button>
+              <p className="blind-note"><LockKeyIcon aria-hidden="true" size={14} /> Prior marks are hidden during blind marking.</p>
+            </div>
+          </form>
         </div>
       )}
     </div>

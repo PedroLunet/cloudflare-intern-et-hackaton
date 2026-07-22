@@ -2,6 +2,8 @@ import {
   auditVerifyResponseSchema,
   gradeClaimRequestSchema,
   gradeSubmitRequestSchema,
+  liveDashboardResponseSchema,
+  opsDashboardResponseSchema,
   progressRequestSchema,
   progressSnapshotSchema,
   publishRequestSchema,
@@ -15,6 +17,7 @@ import { acceptIngestion } from "./ingestion";
 import type { Env } from "./env";
 import { appendAudit, logEvent, writeMetric } from "./observability";
 import { handleQueue } from "./queues";
+import { requireAccess, type ApiAppEnv } from "./services/access";
 import { verifyTurnstile } from "./services/delivery";
 
 interface ResponseRow {
@@ -51,6 +54,69 @@ interface ProgressRow {
   conflicts: number;
 }
 
+interface CompletionRow {
+  id: string;
+  name: string;
+  detail: string;
+  papers: number;
+  total: number;
+  graded: number;
+  conflicts: number;
+}
+
+interface PaperSummaryRow {
+  total: number;
+  uploaded: number;
+  processing: number;
+  ready: number;
+  error: number;
+}
+
+interface GradingSummaryRow {
+  total: number;
+  graded: number;
+  conflicts: number;
+}
+
+interface OpsSchoolRow {
+  id: string;
+  name: string;
+  region: string;
+  papers: number;
+  ready: number;
+  totalResponses: number;
+  gradedResponses: number;
+}
+
+interface IncidentRow {
+  id: string;
+  ts: number;
+  type: "pipeline" | "security" | "integrity" | "deadline" | "delivery";
+  message: string;
+  severity: "info" | "warning" | "critical";
+  resolved: number;
+}
+
+interface ResultStudentRow {
+  name: string;
+  examNumber: string;
+  school: string;
+}
+
+interface ResultGradeRow {
+  examId: string;
+  subject: string;
+  code: string;
+  grade: number;
+  max: number;
+  status: string;
+}
+
+interface ResultPaperRow {
+  id: string;
+  examId: string;
+}
+
 class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -60,7 +126,16 @@ class ApiError extends Error {
   }
 }
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<ApiAppEnv>();
+
+app.use("/api/ingest", requireAccess);
+app.use("/api/grade/*", requireAccess);
+app.use("/api/progress", requireAccess);
+app.use("/api/live", requireAccess);
+app.use("/api/ops", requireAccess);
+app.use("/api/ws", requireAccess);
+app.use("/api/publish", requireAccess);
+app.use("/api/audit/*", requireAccess);
 
 function poolStub(env: Env, examId: string, itemId: string): DurableObjectStub {
   return env.GRADING_POOL.get(env.GRADING_POOL.idFromName(`${examId}:${itemId}`));
@@ -214,21 +289,21 @@ app.onError((error) => {
   );
 });
 
-app.get("/health", (c) =>
-  c.json({
+const healthResponse = (env: Env) => ({
     ok: true,
     service: "exam-api",
     bindings: {
-      d1: Boolean(c.env.DB),
-      cache: Boolean(c.env.CACHE),
-      scans: Boolean(c.env.SCANS),
-      workflows: Boolean(c.env.INGESTION && c.env.PUBLISH),
+      d1: Boolean(env.DB),
+      cache: Boolean(env.CACHE),
+      scans: Boolean(env.SCANS),
+      workflows: Boolean(env.INGESTION && env.PUBLISH),
     },
-  }),
-);
-app.get("/api/health", (c) => c.redirect("/health", 307));
+  });
+app.get("/health", (c) => c.json(healthResponse(c.env)));
+app.get("/api/health", (c) => c.json(healthResponse(c.env)));
 
 app.post("/api/ingest", async (c) => {
+  if (!c.env.INGESTION) throw new ApiError(503, "ingestion workflow is not provisioned");
   try {
     const accepted = await acceptIngestion(c.req.raw, c.env);
     return c.json({ paperId: accepted.paperId }, 202);
@@ -241,14 +316,15 @@ app.post("/api/ingest", async (c) => {
 app.post("/api/grade/claim", async (c) => {
   const parsed = gradeClaimRequestSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid claim request", issues: parsed.error.issues }, 400);
+  const claim = { ...parsed.data, graderId: c.get("accessSubject") };
 
-  const response = await claimAndLoad(c.env, parsed.data);
+  const response = await claimAndLoad(c.env, claim);
   if (response) {
-    writeMetric(c.env, "claim", { examId: parsed.data.examId, itemId: parsed.data.itemId });
+    writeMetric(c.env, "claim", { examId: claim.examId, itemId: claim.itemId });
     waitUntil(
       c.executionCtx,
       appendAudit(c.env, {
-        actor: parsed.data.graderId,
+        actor: claim.graderId,
         action: "response.claimed",
         entityType: "response",
         entityId: response.id,
@@ -261,13 +337,14 @@ app.post("/api/grade/claim", async (c) => {
 app.post("/api/grade/submit", async (c) => {
   const parsed = gradeSubmitRequestSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid submit request", issues: parsed.error.issues }, 400);
+  const submission = { ...parsed.data, graderId: c.get("accessSubject") };
   if (!c.env.DB) throw new ApiError(503, "D1 is not provisioned");
 
-  const loaded = await loadResponse(c.env.DB, parsed.data.responseId);
+  const loaded = await loadResponse(c.env.DB, submission.responseId);
   if (!loaded) throw new ApiError(404, "response not found");
   const stub = poolStub(c.env, loaded.response.examId, loaded.response.itemId);
   const result = await internalJson<PoolSubmit>(stub, "/submit", {
-    ...parsed.data,
+    ...submission,
     maxScore: loaded.maxScore,
     threshold: Number(c.env.CONFLICT_THRESHOLD ?? 2),
   });
@@ -275,11 +352,11 @@ app.post("/api/grade/submit", async (c) => {
   await c.env.DB.batch([
     c.env.DB.prepare(
       "INSERT OR IGNORE INTO grades (id, responseId, graderId, score, pass) VALUES (?, ?, ?, ?, ?)",
-    ).bind(`${parsed.data.responseId}:${result.pass}`, parsed.data.responseId, parsed.data.graderId, parsed.data.score, result.pass),
-    c.env.DB.prepare("UPDATE responses SET status = ? WHERE id = ?").bind(result.status, parsed.data.responseId),
+    ).bind(`${submission.responseId}:${result.pass}`, submission.responseId, submission.graderId, submission.score, result.pass),
+    c.env.DB.prepare("UPDATE responses SET status = ? WHERE id = ?").bind(result.status, submission.responseId),
     c.env.DB.prepare(
       "UPDATE assignments SET state = ?, score = ?, gradedAt = ? WHERE responseId = ? AND graderId = ?",
-    ).bind(result.status, parsed.data.score, Date.now(), parsed.data.responseId, parsed.data.graderId),
+    ).bind(result.status, submission.score, Date.now(), submission.responseId, submission.graderId),
   ]);
 
   if (!result.idempotent) {
@@ -301,16 +378,16 @@ app.post("/api/grade/submit", async (c) => {
     writeMetric(c.env, result.status === "conflict" ? "conflict" : "grade", {
       examId: loaded.response.examId,
       itemId: loaded.response.itemId,
-      value: parsed.data.score,
+      value: submission.score,
     });
     waitUntil(
       c.executionCtx,
       appendAudit(c.env, {
-        actor: parsed.data.graderId,
+        actor: submission.graderId,
         action: "response.graded",
         entityType: "response",
-        entityId: parsed.data.responseId,
-        payload: { pass: result.pass, status: result.status, score: parsed.data.score },
+        entityId: submission.responseId,
+        payload: { pass: result.pass, status: result.status, score: submission.score },
       }),
     );
   }
@@ -320,7 +397,7 @@ app.post("/api/grade/submit", async (c) => {
     : await claimAndLoad(c.env, {
         examId: loaded.response.examId,
         itemId: loaded.response.itemId,
-        graderId: parsed.data.graderId,
+        graderId: submission.graderId,
       });
   return c.json({ ok: true, ...(next ? { next } : {}) });
 });
@@ -357,6 +434,114 @@ app.get("/api/progress", async (c) => {
   return c.json(validated.data);
 });
 
+app.get("/api/live", async (c) => {
+  if (!c.env.DB) throw new ApiError(503, "D1 is not provisioned");
+
+  const [examResult, regionResult] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT e.id, e.subject AS name, 'Code ' || e.code AS detail,
+        COUNT(DISTINCT p.id) AS papers,
+        COUNT(r.id) AS total,
+        SUM(CASE WHEN r.status = 'final' THEN 1 ELSE 0 END) AS graded,
+        SUM(CASE WHEN r.status = 'conflict' THEN 1 ELSE 0 END) AS conflicts
+       FROM exams e
+       LEFT JOIN papers p ON p.examId = e.id
+       LEFT JOIN responses r ON r.paperId = p.id
+       GROUP BY e.id, e.subject, e.code
+       ORDER BY e.subject`,
+    ).all<CompletionRow>(),
+    c.env.DB.prepare(
+      `SELECT sch.region AS id, sch.region AS name,
+        COUNT(DISTINCT p.id) || ' papers' AS detail,
+        COUNT(DISTINCT p.id) AS papers,
+        COUNT(r.id) AS total,
+        SUM(CASE WHEN r.status = 'final' THEN 1 ELSE 0 END) AS graded,
+        SUM(CASE WHEN r.status = 'conflict' THEN 1 ELSE 0 END) AS conflicts
+       FROM schools sch
+       LEFT JOIN students s ON s.schoolId = sch.id
+       LEFT JOIN papers p ON p.studentId = s.id
+       LEFT JOIN responses r ON r.paperId = p.id
+       GROUP BY sch.region
+       HAVING COUNT(DISTINCT p.id) > 0
+       ORDER BY sch.region`,
+    ).all<CompletionRow>(),
+  ]);
+
+  const normalize = (row: CompletionRow) => ({
+    ...row,
+    papers: Number(row.papers),
+    total: Number(row.total),
+    graded: Number(row.graded),
+    conflicts: Number(row.conflicts),
+  });
+  const byExam = (examResult.results ?? []).map(normalize);
+  const byRegion = (regionResult.results ?? []).map(normalize);
+  return c.json(liveDashboardResponseSchema.parse({
+    paperCount: byExam.reduce((sum, row) => sum + row.papers, 0),
+    examCount: byExam.length,
+    regionCount: byRegion.length,
+    byExam,
+    byRegion,
+  }));
+});
+
+app.get("/api/ops", async (c) => {
+  if (!c.env.DB) throw new ApiError(503, "D1 is not provisioned");
+
+  const [paperResult, gradingResult, schoolResult, incidentResult] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status = 'uploaded' THEN 1 ELSE 0 END) AS uploaded,
+        SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) AS processing,
+        SUM(CASE WHEN status = 'ready' THEN 1 ELSE 0 END) AS ready,
+        SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS error
+       FROM papers`,
+    ).first<PaperSummaryRow>(),
+    c.env.DB.prepare(
+      `SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status = 'final' THEN 1 ELSE 0 END) AS graded,
+        SUM(CASE WHEN status = 'conflict' THEN 1 ELSE 0 END) AS conflicts
+       FROM responses`,
+    ).first<GradingSummaryRow>(),
+    c.env.DB.prepare(
+      `SELECT sch.id, sch.name, sch.region,
+        COUNT(DISTINCT p.id) AS papers,
+        COUNT(DISTINCT CASE WHEN p.status = 'ready' THEN p.id END) AS ready,
+        COUNT(r.id) AS totalResponses,
+        SUM(CASE WHEN r.status = 'final' THEN 1 ELSE 0 END) AS gradedResponses
+       FROM schools sch
+       LEFT JOIN students s ON s.schoolId = sch.id
+       LEFT JOIN papers p ON p.studentId = s.id
+       LEFT JOIN responses r ON r.paperId = p.id
+       GROUP BY sch.id, sch.name, sch.region
+       HAVING COUNT(DISTINCT p.id) > 0
+       ORDER BY sch.name`,
+    ).all<OpsSchoolRow>(),
+    c.env.DB.prepare(
+      "SELECT id, ts, type, message, severity, resolved FROM incidents ORDER BY ts DESC LIMIT 20",
+    ).all<IncidentRow>(),
+  ]);
+
+  const papers = Object.fromEntries(
+    (["total", "uploaded", "processing", "ready", "error"] as const).map((key) => [key, Number(paperResult?.[key] ?? 0)]),
+  );
+  const grading = {
+    total: Number(gradingResult?.total ?? 0),
+    graded: Number(gradingResult?.graded ?? 0),
+    conflicts: Number(gradingResult?.conflicts ?? 0),
+  };
+  const schools = (schoolResult.results ?? []).map((row) => ({
+    ...row,
+    papers: Number(row.papers),
+    ready: Number(row.ready),
+    totalResponses: Number(row.totalResponses),
+    gradedResponses: Number(row.gradedResponses),
+  }));
+  const incidents = (incidentResult.results ?? []).map((row) => ({ ...row, ts: Number(row.ts), resolved: Boolean(row.resolved) }));
+
+  return c.json(opsDashboardResponseSchema.parse({ papers, grading, schools, incidents }));
+});
+
 app.get("/api/ws", async (c) => {
   const parsed = progressRequestSchema.safeParse({ examId: c.req.query("examId") });
   if (!parsed.success) return c.json({ error: "examId is required" }, 400);
@@ -372,12 +557,11 @@ app.get("/api/ws", async (c) => {
 app.post("/api/publish", async (c) => {
   const parsed = publishRequestSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid publish request", issues: parsed.error.issues }, 400);
-  if (c.env.PUBLISH) {
-    await c.env.PUBLISH.create({
-      id: `publish-${parsed.data.examId}-${Date.now()}`,
-      params: parsed.data,
-    });
-  }
+  if (!c.env.PUBLISH) throw new ApiError(503, "publication workflow is not provisioned");
+  await c.env.PUBLISH.create({
+    id: `publish-${parsed.data.examId}-${Date.now()}`,
+    params: parsed.data,
+  });
   return c.json({ ok: true, pdfCount: 0 }, 202);
 });
 
@@ -395,45 +579,86 @@ app.get("/api/results", async (c): Promise<Response> => {
   );
   if (!turnstile.verified) return c.json({ error: "Turnstile verification failed" }, 403);
 
-  const cacheKey = `result:${parsed.data.examNumber}`;
-  const cached = await c.env.CACHE?.get(cacheKey, "json");
-  const cachedResult = resultsResponseSchema.safeParse(cached);
-  if (cachedResult.success) return c.json(cachedResult.data);
-
   if (!c.env.DB) {
-    return c.json({
-      student: { examNumber: parsed.data.examNumber, status: "provisioning-pending" },
-      grades: [],
-      pdfUrl: `/results/${encodeURIComponent(parsed.data.examNumber)}.pdf`,
-    });
+    throw new ApiError(503, "D1 is not provisioned");
   }
+  if (!c.env.CACHE) throw new ApiError(503, "KV is not provisioned");
 
   const student = await c.env.DB.prepare(
-    "SELECT id, name, alias, examNumber FROM students WHERE examNumber = ?",
+    `SELECT s.name, s.examNumber, sch.name AS school
+     FROM students s JOIN schools sch ON sch.id = s.schoolId
+     WHERE s.examNumber = ?`,
   )
     .bind(parsed.data.examNumber)
-    .first<Record<string, string>>();
+    .first<ResultStudentRow>();
   if (!student) throw new ApiError(404, "student not found");
   const grades = await c.env.DB.prepare(
-    `SELECT e.subject, i.number AS itemNumber, g.score, g.pass, r.status
-     FROM grades g
-     JOIN responses r ON r.id = g.responseId
+    `WITH response_scores AS (
+       SELECT responseId, AVG(score) AS score FROM grades GROUP BY responseId
+     )
+      SELECT e.id AS examId, e.subject, e.code,
+       ROUND(SUM(CASE WHEN r.status = 'final' THEN COALESCE(rs.score, 0) ELSE 0 END), 1) AS grade,
+       SUM(i.maxScore) AS max,
+        'Published' AS status
+     FROM papers p
+     JOIN students s ON s.id = p.studentId
+     JOIN responses r ON r.paperId = p.id
      JOIN items i ON i.id = r.itemId
      JOIN exams e ON e.id = r.examId
-     JOIN papers p ON p.id = r.paperId
-     JOIN students s ON s.id = p.studentId
+     LEFT JOIN response_scores rs ON rs.responseId = r.id
      WHERE s.examNumber = ?
-     ORDER BY e.subject, i.number, g.pass`,
+     GROUP BY e.id, e.subject, e.code
+     ORDER BY e.subject`,
   )
     .bind(parsed.data.examNumber)
-    .all<Record<string, string | number>>();
-  const result = {
+    .all<ResultGradeRow>();
+  const papers = await c.env.DB.prepare(
+    `SELECT p.id, p.examId FROM papers p
+     JOIN students s ON s.id = p.studentId
+     WHERE s.examNumber = ? ORDER BY p.examId`,
+  )
+    .bind(parsed.data.examNumber)
+    .all<ResultPaperRow>();
+  const publicationChecks = await Promise.all((papers.results ?? []).map(async (paper) => {
+    const marker = await c.env.CACHE!.get<{ pdfCount?: number }>(`published:${paper.examId}`, "json");
+    return marker && Number(marker.pdfCount) > 0 ? paper : null;
+  }));
+  const publishedPapers = publicationChecks.filter((paper): paper is ResultPaperRow => paper !== null);
+  if (publishedPapers.length === 0) throw new ApiError(404, "published results not found");
+
+  const downloadUrls = new Map<string, string>();
+  await Promise.all(publishedPapers.map(async (paper) => {
+    const capability = crypto.randomUUID();
+    await c.env.CACHE!.put(`result-download:${capability}`, JSON.stringify(paper), { expirationTtl: 300 });
+    downloadUrls.set(paper.examId, `/api/results/pdf?cap=${encodeURIComponent(capability)}`);
+  }));
+  const result = resultsResponseSchema.parse({
     student,
-    grades: grades.results ?? [],
-    pdfUrl: `/results/${encodeURIComponent(parsed.data.examNumber)}.pdf`,
-  };
-  await c.env.CACHE?.put(cacheKey, JSON.stringify(result), { expirationTtl: 300 });
+    grades: (grades.results ?? []).filter((grade) => downloadUrls.has(grade.examId)).map((grade) => ({
+      subject: grade.subject,
+      code: grade.code,
+      grade: Number(grade.grade),
+      max: Number(grade.max),
+      status: grade.status,
+      pdfUrl: downloadUrls.get(grade.examId),
+    })),
+  });
   return c.json(result);
+});
+
+app.get("/api/results/pdf", async (c) => {
+  const capability = c.req.query("cap");
+  if (!capability) throw new ApiError(400, "download capability is required");
+  const paper = await c.env.CACHE?.get<ResultPaperRow>(`result-download:${capability}`, "json");
+  if (!paper) throw new ApiError(403, "download capability is invalid or expired");
+  const object = await c.env.PDFS?.get(`published/${paper.examId}/papers/${paper.id}.pdf`);
+  if (!object) throw new ApiError(404, "corrected paper is not available");
+  return new Response(object.body, {
+    headers: {
+      "content-disposition": `attachment; filename="corrected-${paper.id}.pdf"`,
+      "content-type": object.httpMetadata?.contentType ?? "application/pdf",
+    },
+  });
 });
 
 app.get("/api/audit/verify", async (c) => {

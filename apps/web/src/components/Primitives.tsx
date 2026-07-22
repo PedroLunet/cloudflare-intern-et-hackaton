@@ -1,4 +1,4 @@
-import { motion } from "framer-motion";
+import { Badge as KumoBadge } from "@cloudflare/kumo/components/badge";
 import type { ReactNode } from "react";
 
 export function PageHeader({
@@ -13,29 +13,35 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="page-header">
+    <header className="page-header">
       <div>
         <span className="eyebrow">{eyebrow}</span>
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
       {actions && <div className="page-actions">{actions}</div>}
-    </div>
+    </header>
   );
 }
 
 export function Badge({ tone = "neutral", children }: { tone?: "success" | "warning" | "danger" | "neutral" | "blue"; children: ReactNode }) {
-  return <span className={`badge badge-${tone}`}>{children}</span>;
+  const variant = {
+    success: "success",
+    warning: "warning",
+    danger: "error",
+    neutral: "neutral",
+    blue: "info",
+  }[tone] as "success" | "warning" | "error" | "neutral" | "info";
+
+  return <KumoBadge appearance="dot" className={`app-badge badge-${tone}`} variant={variant}>{children}</KumoBadge>;
 }
 
 export function ProgressBar({ value, tone = "teal", label }: { value: number; tone?: "teal" | "blue" | "orange"; label?: string }) {
   return (
     <div className="progress-track" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value)} role="progressbar">
-      <motion.div
+      <div
         className={`progress-fill progress-${tone}`}
-        animate={{ width: `${Math.min(100, Math.max(0, value))}%` }}
-        initial={false}
-        transition={{ duration: 0.7, ease: "easeOut" }}
+        style={{ width: `${Math.min(100, Math.max(0, value))}%` }}
       />
     </div>
   );
