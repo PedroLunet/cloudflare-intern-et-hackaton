@@ -134,6 +134,17 @@ export class ProgressDO {
   }
 
   webSocketClose(socket: WebSocket, code: number, reason: string): void {
-    socket.close(code, reason);
+    // The peer already initiated the close; echo it back only when the code is a
+    // valid application close code. Reserved codes (e.g. 1006) throw if resent, and
+    // the socket may already be tearing down during hibernation.
+    try {
+      if (code >= 1000 && code < 5000 && code !== 1006 && code !== 1015) {
+        socket.close(code, reason);
+      } else {
+        socket.close();
+      }
+    } catch {
+      // Socket was already closing/closed — nothing to do.
+    }
   }
 }

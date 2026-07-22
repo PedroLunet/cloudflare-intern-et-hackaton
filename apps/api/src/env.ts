@@ -56,4 +56,8 @@ export interface Env {
   AI_GATEWAY_ID?: string;
   ACCOUNT_ID?: string;
   CONFLICT_THRESHOLD?: string;
+  // Logpush (audit archive to R2). Ops provisions the token + R2 destination.
+  CF_API_TOKEN?: string;
+  LOGPUSH_R2_DESTINATION?: string;
+  LOGPUSH_DATASET?: string;
 }

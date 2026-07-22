@@ -144,8 +144,40 @@ export const gradeSubmitResponseSchema = z
   })
   .strict();
 
+export const gradeResolveRequestSchema = z
+  .object({
+    responseId: idSchema,
+    graderId: idSchema, // senior resolving the conflict
+    score: scoreSchema,
+  })
+  .strict();
+export const gradeResolveResponseSchema = z
+  .object({
+    ok: z.boolean(),
+    status: z.literal("final"),
+    scores: z.array(scoreSchema),
+  })
+  .strict();
+
 export const progressRequestSchema = z.object({ examId: idSchema }).strict();
 export const progressResponseSchema = progressSnapshotSchema;
+
+export const metricsRequestSchema = z.object({ examId: idSchema }).strict();
+export const metricsResponseSchema = z
+  .object({
+    examId: idSchema,
+    byStatus: z.record(responseStatusSchema, countSchema),
+    perItem: z.record(
+      z.string(),
+      z.object({ total: countSchema, graded: countSchema, conflicts: countSchema }).strict(),
+    ),
+    graders: z.array(
+      z.object({ graderId: idSchema, graded: countSchema, conflicts: countSchema }).strict(),
+    ),
+    conflicts: countSchema,
+    updatedAt: countSchema,
+  })
+  .strict();
 
 export const progressWebSocketRequestSchema = progressRequestSchema;
 export const progressWebSocketResponseSchema = progressSnapshotSchema;
@@ -206,11 +238,13 @@ export const apiSchemas = {
   ingest: { request: ingestRequestSchema, response: ingestResponseSchema },
   gradeClaim: { request: gradeClaimRequestSchema, response: gradeClaimResponseSchema },
   gradeSubmit: { request: gradeSubmitRequestSchema, response: gradeSubmitResponseSchema },
+  gradeResolve: { request: gradeResolveRequestSchema, response: gradeResolveResponseSchema },
   progress: { request: progressRequestSchema, response: progressResponseSchema },
   progressWebSocket: {
     request: progressWebSocketRequestSchema,
     response: progressWebSocketResponseSchema,
   },
+  metrics: { request: metricsRequestSchema, response: metricsResponseSchema },
   publish: { request: publishRequestSchema, response: publishResponseSchema },
   results: { request: resultsRequestSchema, response: resultsResponseSchema },
   auditVerify: { request: auditVerifyRequestSchema, response: auditVerifyResponseSchema },
@@ -222,7 +256,11 @@ export type GradeClaimRequest = z.infer<typeof gradeClaimRequestSchema>;
 export type GradeClaimResponse = z.infer<typeof gradeClaimResponseSchema>;
 export type GradeSubmitRequest = z.infer<typeof gradeSubmitRequestSchema>;
 export type GradeSubmitResponse = z.infer<typeof gradeSubmitResponseSchema>;
+export type GradeResolveRequest = z.infer<typeof gradeResolveRequestSchema>;
+export type GradeResolveResponse = z.infer<typeof gradeResolveResponseSchema>;
 export type ProgressRequest = z.infer<typeof progressRequestSchema>;
+export type MetricsRequest = z.infer<typeof metricsRequestSchema>;
+export type MetricsResponse = z.infer<typeof metricsResponseSchema>;
 export type PublishRequest = z.infer<typeof publishRequestSchema>;
 export type PublishResponse = z.infer<typeof publishResponseSchema>;
 export type ResultsRequest = z.infer<typeof resultsRequestSchema>;

@@ -5,6 +5,7 @@ import {
   enqueueResponses,
   PoolStateError,
   releaseClaim,
+  resolveConflict,
   submitResponseGrade,
   type PoolState,
 } from "./grading-state";
@@ -96,6 +97,29 @@ export class GradingPoolDO {
             now: Date.now(),
           });
           return { state: submitted.state, value: submitted.result };
+        });
+        return json(result);
+      }
+
+      if (request.method === "POST" && url.pathname === "/resolve") {
+        const body = asObject(await request.json());
+        if (
+          typeof body.graderId !== "string" ||
+          typeof body.responseId !== "string" ||
+          typeof body.score !== "number"
+        ) {
+          return json({ error: "graderId, responseId, and numeric score are required" }, 400);
+        }
+        const maxScore = typeof body.maxScore === "number" ? body.maxScore : undefined;
+        const result = await this.update((state) => {
+          const resolved = resolveConflict(state, {
+            graderId: body.graderId as string,
+            responseId: body.responseId as string,
+            score: body.score as number,
+            maxScore,
+            now: Date.now(),
+          });
+          return { state: resolved.state, value: resolved.result };
         });
         return json(result);
       }
