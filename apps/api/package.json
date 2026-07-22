@@ -7,6 +7,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@cloudflare/puppeteer": "^1.1.0",
     "@exam/shared": "workspace:*",
     "hono": "^4.8.0",
     "zod": "^3.25.0"
