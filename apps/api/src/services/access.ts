@@ -21,7 +21,8 @@ export const requireAccess: MiddlewareHandler<ApiAppEnv> = async (c, next) => {
     }
     const { payload } = await jwtVerify(token, keySet, { audience, issuer: teamDomain });
     if (!payload.sub) return c.json({ error: "Cloudflare Access identity is invalid" }, 403);
-    c.set("accessSubject", payload.sub);
+    const identity = typeof payload.email === "string" ? payload.email.toLowerCase() : payload.sub;
+    c.set("accessSubject", identity);
   } catch {
     return c.json({ error: "Cloudflare Access authentication is invalid" }, 403);
   }

@@ -32,6 +32,7 @@ interface ResponseRow {
   ocrText: string;
   status: string;
   maxScore: number;
+  subject: string;
 }
 
 interface PoolClaim {
@@ -132,6 +133,11 @@ interface GradingContextRow {
   pending: number;
 }
 
+interface GraderAccessRow {
+  role: "teacher" | "senior" | "ministry";
+  subjects: string;
+}
+
 class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -179,12 +185,13 @@ async function loadResponse(db: D1Database, responseId: string): Promise<{ respo
   const row = await db
     .prepare(
       `SELECT r.id, r.paperId, r.examId, r.itemId, s.alias AS studentAlias,
-        sch.region, r.cropKey, r.ocrText, r.status, i.maxScore
+        sch.region, r.cropKey, r.ocrText, r.status, i.maxScore, e.subject
        FROM responses r
        JOIN papers p ON p.id = r.paperId
        JOIN students s ON s.id = p.studentId
        JOIN schools sch ON sch.id = s.schoolId
        JOIN items i ON i.id = r.itemId
+       JOIN exams e ON e.id = r.examId
        WHERE r.id = ?`,
     )
     .bind(responseId)
@@ -203,7 +210,21 @@ async function loadResponse(db: D1Database, responseId: string): Promise<{ respo
     status: row.status,
   });
   if (!parsed.success) throw new ApiError(500, "response row does not match the shared contract");
-  return { response: parsed.data, maxScore: row.maxScore };
+  return { response: parsed.data, maxScore: row.maxScore, subject: row.subject };
+}
+
+async function loadGraderAccess(db: D1Database, graderId: string): Promise<{ role: GraderAccessRow["role"]; subjects: string[] }> {
+  const row = await db.prepare("SELECT role, subjects FROM graders WHERE id = ?").bind(graderId).first<GraderAccessRow>();
+  if (!row) throw new ApiError(403, "authenticated identity is not provisioned as a grader");
+  const subjects = JSON.parse(row.subjects) as unknown;
+  if (!Array.isArray(subjects) || subjects.some((subject) => typeof subject !== "string")) {
+    throw new ApiError(500, "grader subject permissions are invalid");
+  }
+  return { role: row.role, subjects };
+}
+
+function canGradeSubject(grader: { role: GraderAccessRow["role"]; subjects: string[] }, subject: string): boolean {
+  return grader.role === "ministry" || grader.subjects.includes(subject);
 }
 
 async function releaseClaim(stub: DurableObjectStub, graderId: string, responseId: string): Promise<void> {
@@ -331,6 +352,7 @@ app.post("/api/ingest", async (c) => {
 
 app.get("/api/grade/context", async (c) => {
   if (!c.env.DB) throw new ApiError(503, "D1 is not provisioned");
+  const grader = await loadGraderAccess(c.env.DB, c.get("accessSubject"));
   const result = await c.env.DB.prepare(
     `SELECT e.id AS examId, e.subject, e.code, e.phase, e.examDate,
        i.id AS itemId, i.number AS itemNumber, i.maxScore, i.rubric, i.anchors,
@@ -341,7 +363,7 @@ app.get("/api/grade/context", async (c) => {
      GROUP BY e.id, e.subject, e.code, e.phase, e.examDate, i.id, i.number, i.maxScore, i.rubric, i.anchors
      ORDER BY e.examDate DESC, e.code, i.number`,
   ).all<GradingContextRow>();
-  const queues = (result.results ?? []).map((row) => ({
+  const queues = (result.results ?? []).filter((row) => canGradeSubject(grader, row.subject)).map((row) => ({
     exam: {
       id: row.examId,
       subject: row.subject,
@@ -366,6 +388,15 @@ app.post("/api/grade/claim", async (c) => {
   const parsed = gradeClaimRequestSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid claim request", issues: parsed.error.issues }, 400);
   const claim = { ...parsed.data, graderId: c.get("accessSubject") };
+  if (!c.env.DB) throw new ApiError(503, "D1 is not provisioned");
+  const [grader, item] = await Promise.all([
+    loadGraderAccess(c.env.DB, claim.graderId),
+    c.env.DB.prepare(
+      "SELECT e.subject FROM items i JOIN exams e ON e.id = i.examId WHERE i.id = ? AND i.examId = ?",
+    ).bind(claim.itemId, claim.examId).first<{ subject: string }>(),
+  ]);
+  if (!item) throw new ApiError(404, "grading item not found");
+  if (!canGradeSubject(grader, item.subject)) throw new ApiError(403, "grader is not authorized for this subject");
 
   const response = await claimAndLoad(c.env, claim);
   if (response) {
@@ -391,6 +422,8 @@ app.post("/api/grade/submit", async (c) => {
 
   const loaded = await loadResponse(c.env.DB, submission.responseId);
   if (!loaded) throw new ApiError(404, "response not found");
+  const grader = await loadGraderAccess(c.env.DB, submission.graderId);
+  if (!canGradeSubject(grader, loaded.subject)) throw new ApiError(403, "grader is not authorized for this subject");
   const stub = poolStub(c.env, loaded.response.examId, loaded.response.itemId);
   const result = await internalJson<PoolSubmit>(stub, "/submit", {
     ...submission,

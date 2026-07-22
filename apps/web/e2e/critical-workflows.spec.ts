@@ -75,8 +75,8 @@ test("claims and submits a score with the production API contract", async ({ pag
   await page.keyboard.press("8");
   await page.keyboard.press("Enter");
 
-  expect(claimBody).toEqual({ examId: "exam-mat-a-2026", itemId: "item-mat-3", graderId: "grader-mat-1" });
-  expect(submitBody).toEqual({ responseId: "response-001", graderId: "grader-mat-1", score: 8 });
+  expect(claimBody).toEqual({ examId: "exam-mat-a-2026", itemId: "item-mat-3", graderId: "access-authenticated" });
+  expect(submitBody).toEqual({ responseId: "response-001", graderId: "access-authenticated", score: 8 });
   await expect(page.getByText("Candidate 002")).toBeVisible();
 });
 

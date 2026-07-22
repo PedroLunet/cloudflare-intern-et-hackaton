@@ -215,7 +215,7 @@ export function ResultsPage() {
             <div><strong>Corrected examination booklet</strong><span>Scanned responses, manual marks, and the official scoring record.</span></div>
             <span>Choose the subject above to download its booklet.</span>
           </div>
-          <p className="record-footnote">Requests for review remain open until 24 July 2026 at 17:00.</p>
+          <p className="record-footnote">Review requests are handled by candidate support under the published examination rules.</p>
         </section>
       )}
 
