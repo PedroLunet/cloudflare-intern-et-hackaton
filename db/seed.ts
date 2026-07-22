@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-const DEFAULT_STUDENT_COUNT = 8;
+const DEFAULT_STUDENT_COUNT = 500;
 const MAX_STUDENT_COUNT = 500;
 const BASE_TS = Date.UTC(2026, 6, 10, 9, 0, 0);
 
