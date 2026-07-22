@@ -181,7 +181,7 @@ async function internalJson<T>(
   return data;
 }
 
-async function loadResponse(db: D1Database, responseId: string): Promise<{ response: StudentResponse; maxScore: number } | null> {
+async function loadResponse(db: D1Database, responseId: string): Promise<{ response: StudentResponse; maxScore: number; subject: string } | null> {
   const row = await db
     .prepare(
       `SELECT r.id, r.paperId, r.examId, r.itemId, s.alias AS studentAlias,

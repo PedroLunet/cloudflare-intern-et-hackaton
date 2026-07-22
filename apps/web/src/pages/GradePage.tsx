@@ -183,7 +183,7 @@ export function GradePage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [busy, item, lockedByAnother, response]);
+  }, [busy, item, lockedByAnother, response, score]);
 
   if (!activeQueue || !item) {
     return (
