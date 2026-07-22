@@ -6,6 +6,7 @@ import {
   gradeClaimResponseSchema,
   gradeSubmitRequestSchema,
   gradeSubmitResponseSchema,
+  gradingContextResponseSchema,
   ingestRequestSchema,
   ingestResponseSchema,
   liveDashboardResponseSchema,
@@ -93,6 +94,10 @@ export function createApiClient(options: ApiClientOptions = {}) {
         input,
         signal,
       );
+    },
+
+    gradingContext(signal?: AbortSignal) {
+      return request("/api/grade/context", gradingContextResponseSchema, { signal });
     },
 
     progress(examId: string, signal?: AbortSignal) {

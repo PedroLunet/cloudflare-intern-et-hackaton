@@ -146,6 +146,20 @@ export const gradeSubmitResponseSchema = z
   })
   .strict();
 
+export const gradingContextResponseSchema = z
+  .object({
+    queues: z.array(
+      z
+        .object({
+          exam: examSchema,
+          item: itemSchema,
+          pending: countSchema,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
 export const progressRequestSchema = z.object({ examId: idSchema }).strict();
 export const progressResponseSchema = progressSnapshotSchema;
 
@@ -309,4 +323,5 @@ export type PublishRequest = z.infer<typeof publishRequestSchema>;
 export type PublishResponse = z.infer<typeof publishResponseSchema>;
 export type ResultsRequest = z.infer<typeof resultsRequestSchema>;
 export type ResultsResponse = z.infer<typeof resultsResponseSchema>;
+export type GradingContextResponse = z.infer<typeof gradingContextResponseSchema>;
 export type AuditVerifyResponse = z.infer<typeof auditVerifyResponseSchema>;

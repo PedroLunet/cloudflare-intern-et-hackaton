@@ -1,11 +1,11 @@
-import type { StudentResponse } from "@exam/shared";
+import type { GradingContextResponse, StudentResponse } from "@exam/shared";
 import { Button } from "@cloudflare/kumo/components/button";
 import { Empty } from "@cloudflare/kumo/components/empty";
 import { Input } from "@cloudflare/kumo/components/input";
 import { Select } from "@cloudflare/kumo/components/select";
 import { FileTextIcon, LockKeyIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
-import { claimResponse, itemReference, submitGrade } from "../api";
+import { claimResponse, getGradingContext, getScanUrl, isMockMode, submitGrade } from "../api";
 import { Badge, PageHeader } from "../components/Primitives";
 
 const graders = [
@@ -15,6 +15,19 @@ const graders = [
 ];
 
 function ScanCrop({ response }: { response: StudentResponse }) {
+  if (!isMockMode) {
+    return (
+      <div className="scan-stage">
+        <div className="scan-meta"><span>Original response</span><span>Secure archive</span></div>
+        <div className="scan-paper">
+          {response.cropKey
+            ? <object aria-label={`Scanned response from ${response.studentAlias}`} className="scan-object" data={getScanUrl(response.cropKey)}><p>The scan cannot be displayed in this browser.</p></object>
+            : <p className="scan-unavailable">No scan is attached to this response.</p>}
+        </div>
+        <div className="scan-footer"><span><span className="status-dot" />Original scan</span><span>Protected by Cloudflare Access</span></div>
+      </div>
+    );
+  }
   return (
     <div className="scan-stage">
       <div className="scan-meta"><span>Enhanced crop</span><span>300 DPI / deskewed</span></div>
@@ -66,6 +79,9 @@ function ScanCrop({ response }: { response: StudentResponse }) {
 
 export function GradePage() {
   const [graderId, setGraderId] = useState(graders[0].id);
+  const [queues, setQueues] = useState<GradingContextResponse["queues"]>([]);
+  const [queueId, setQueueId] = useState("");
+  const [contextError, setContextError] = useState("");
   const [response, setResponse] = useState<StudentResponse | null>(null);
   const [lockOwner, setLockOwner] = useState<string | null>(null);
   const [score, setScore] = useState("");
@@ -74,19 +90,23 @@ export function GradePage() {
   const [notice, setNotice] = useState<{ tone: "success" | "warning" | "danger"; text: string } | null>(null);
   const scoreInputRef = useRef<HTMLInputElement>(null);
 
-  const grader = graders.find((candidate) => candidate.id === graderId) ?? graders[0];
+  const activeQueue = queues.find((queue) => queue.item.id === queueId) ?? queues[0];
+  const item = activeQueue?.item;
+  const grader = isMockMode
+    ? graders.find((candidate) => candidate.id === graderId) ?? graders[0]
+    : { id: "access-authenticated", name: "Authenticated grader", role: "Access identity", load: 0 };
   const owner = graders.find((candidate) => candidate.id === lockOwner);
-  const challenger = graders.find((candidate) => candidate.id !== lockOwner && candidate.role === "Teacher");
-  const lockedByAnother = Boolean(response && lockOwner && lockOwner !== graderId);
+  const challenger = isMockMode ? graders.find((candidate) => candidate.id !== lockOwner && candidate.role === "Teacher") : undefined;
+  const lockedByAnother = Boolean(response && lockOwner && lockOwner !== grader.id);
 
   async function claimNext() {
-    if (busy) return;
+    if (busy || !item) return;
     setBusy(true);
     setNotice(null);
     try {
-      const result = await claimResponse(itemReference.examId, itemReference.id, graderId);
+      const result = await claimResponse(item.examId, item.id, grader.id);
       setResponse(result.response);
-      setLockOwner(result.response ? graderId : null);
+      setLockOwner(result.response ? grader.id : null);
       setScore("");
       setShowTranscript(false);
       setNotice(result.response
@@ -100,18 +120,18 @@ export function GradePage() {
   }
 
   async function submitCurrent() {
-    if (!response || lockedByAnother || busy) return;
+    if (!response || !item || lockedByAnother || busy) return;
     const numericScore = Number(score);
-    if (!Number.isInteger(numericScore) || numericScore < 0 || numericScore > itemReference.maxScore) {
-      setNotice({ tone: "warning", text: `Enter a whole-number score from 0 to ${itemReference.maxScore}.` });
+    if (!Number.isInteger(numericScore) || numericScore < 0 || numericScore > item.maxScore) {
+      setNotice({ tone: "warning", text: `Enter a whole-number score from 0 to ${item.maxScore}.` });
       return;
     }
 
     setBusy(true);
     try {
-      const result = await submitGrade(response.id, graderId, numericScore);
+      const result = await submitGrade(response.id, grader.id, numericScore);
       setResponse(result.next ?? null);
-      setLockOwner(result.next ? graderId : null);
+      setLockOwner(result.next ? grader.id : null);
       setScore("");
       setShowTranscript(false);
       setNotice({
@@ -124,6 +144,19 @@ export function GradePage() {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    let active = true;
+    void getGradingContext().then((context) => {
+      if (!active) return;
+      setQueues(context.queues);
+      setQueueId(context.queues[0]?.item.id ?? "");
+      if (context.queues.length === 0) setContextError("No grading queues are configured.");
+    }).catch((error) => {
+      if (active) setContextError(error instanceof Error ? error.message : "Unable to load grading queues.");
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (response && !lockedByAnother) scoreInputRef.current?.focus();
@@ -143,38 +176,50 @@ export function GradePage() {
       } else if (/^\d$/.test(event.key) && !targetIsInput && response && !lockedByAnother) {
         setScore((current) => {
           const candidate = `${current}${event.key}`.replace(/^0+(?=\d)/, "");
-          return Number(candidate) <= itemReference.maxScore ? candidate : event.key;
+          return item && Number(candidate) <= item.maxScore ? candidate : event.key;
         });
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  });
+  }, [busy, item, lockedByAnother, response]);
+
+  if (!activeQueue || !item) {
+    return (
+      <div className="page grade-page">
+        <PageHeader eyebrow="Correction" title="Grade responses" description="Review the original answer, apply the published rubric, and submit one final mark." />
+        {contextError
+          ? <section className="load-error surface" role="alert"><h2>Grading is unavailable</h2><p>{contextError}</p></section>
+          : <div className="page-loader" role="status"><span className="pulse-dot" />Loading grading queues...</div>}
+      </div>
+    );
+  }
 
   return (
     <div className="page grade-page">
       <PageHeader
-        eyebrow="Correction / Mathematics A"
+        eyebrow={`Correction / ${activeQueue.exam.subject}`}
         title="Grade responses"
         description="Review the original answer, apply the published rubric, and submit one final mark."
         actions={
           <Select
             className="grader-select"
-            items={Object.fromEntries(graders.map((candidate) => [candidate.id, `${candidate.name} · ${candidate.role}`]))}
-            label="Active grader"
-            onValueChange={(value) => value && setGraderId(String(value))}
+            disabled={Boolean(response)}
+            items={Object.fromEntries(queues.map((queue) => [queue.item.id, `${queue.exam.code} · Item ${queue.item.number}`]))}
+            label="Grading queue"
+            onValueChange={(value) => value && setQueueId(String(value))}
             size="sm"
-            value={graderId}
+            value={activeQueue.item.id}
           />
         }
       />
 
       <div className="task-bar">
         <div><span className="status-dot" /><strong>Pool open</strong></div>
-        <span>Item {itemReference.number}</span>
+        <span>Item {item.number}</span>
         <span>Blind marking</span>
-        <span>{grader.load} completed today</span>
+        <span>{isMockMode ? `${grader.load} completed today` : "Access identity verified"}</span>
         <span className="keyboard-hint"><kbd>N</kbd> next <kbd>Enter</kbd> submit</span>
       </div>
 
@@ -194,7 +239,7 @@ export function GradePage() {
             size="lg"
             title="Ready to continue"
           />
-          <p className="claim-queue">286 responses available · median wait 32 ms</p>
+          <p className="claim-queue">{activeQueue.pending.toLocaleString()} responses currently available</p>
         </section>
       ) : (
         <div className="grade-workspace">
@@ -203,7 +248,7 @@ export function GradePage() {
               <div>
                 <span className="eyebrow">Anonymized response</span>
                 <h2>{response.studentAlias}</h2>
-                <p>{response.id} · Item {itemReference.number}</p>
+                <p>{response.id} · Item {item.number}</p>
               </div>
               <div className="lock-actions">
                 <Badge tone={lockedByAnother ? "warning" : "success"}>
@@ -232,7 +277,7 @@ export function GradePage() {
                 <span><strong>OCR reading aid</strong><small>The original scan remains authoritative.</small></span>
                 <span>{showTranscript ? "Hide" : "View transcript"}</span>
               </button>
-              {showTranscript && <div className="transcript-copy"><p>{response.ocrText}</p><span>96.4% confidence · mathematical notation preserved</span></div>}
+              {showTranscript && <div className="transcript-copy"><p>{response.ocrText}</p><span>{isMockMode ? "96.4% confidence · mathematical notation preserved" : "Machine transcription · verify against the original scan"}</span></div>}
             </div>
 
             {lockedByAnother && (
@@ -248,12 +293,12 @@ export function GradePage() {
           <form className="grading-panel surface" onSubmit={(event) => { event.preventDefault(); void submitCurrent(); }}>
             <div className="surface-heading grading-heading">
               <div><span className="eyebrow">Published standard</span><h2>Score response</h2></div>
-              <Badge tone="neutral">{itemReference.maxScore} marks</Badge>
+              <Badge tone="neutral">{item.maxScore} marks</Badge>
             </div>
 
-            <p className="rubric-copy">{itemReference.rubric}</p>
+            <p className="rubric-copy">{item.rubric}</p>
             <div className="anchor-list">
-              {itemReference.anchors.map((anchor) => (
+              {item.anchors.map((anchor) => (
                 <div className="anchor-row" key={anchor.score}><span>{anchor.score}</span><p>{anchor.answer}</p></div>
               ))}
             </div>
@@ -261,11 +306,11 @@ export function GradePage() {
             <div className="score-section">
               <div className="score-entry">
                 <Input
-                  aria-label={`Score out of ${itemReference.maxScore}`}
+                  aria-label={`Score out of ${item.maxScore}`}
                   className="score-input"
                   disabled={lockedByAnother || busy}
                   inputMode="numeric"
-                  max={itemReference.maxScore}
+                  max={item.maxScore}
                   min={0}
                   onChange={(event) => setScore(event.target.value)}
                   placeholder="—"
@@ -274,10 +319,10 @@ export function GradePage() {
                   type="number"
                   value={score}
                 />
-                <span>out of {itemReference.maxScore}</span>
+                <span>out of {item.maxScore}</span>
               </div>
               <div className="score-buttons" aria-label="Quick score selection">
-                {Array.from({ length: itemReference.maxScore + 1 }, (_, value) => (
+                {Array.from({ length: item.maxScore + 1 }, (_, value) => (
                   <button className={score === String(value) ? "selected" : ""} disabled={lockedByAnother || busy} key={value} onClick={() => setScore(String(value))} type="button">{value}</button>
                 ))}
               </div>

@@ -596,12 +596,25 @@ kbd {
   padding: clamp(12px, 2.5vw, 25px);
 }
 
-.scan-paper svg {
+.scan-paper svg,
+.scan-object {
   display: block;
   width: 100%;
   border: 1px solid #d2d1cc;
   border-radius: 3px;
   box-shadow: 0 6px 22px rgb(45 48 44 / 8%);
+}
+
+.scan-object {
+  min-height: 520px;
+  background: var(--surface-raised);
+}
+
+.scan-unavailable {
+  margin: 0;
+  padding: 80px 20px;
+  color: var(--muted);
+  text-align: center;
 }
 
 .transcript-section {

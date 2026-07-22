@@ -1,4 +1,4 @@
-import { createApiClient, type LiveDashboardResponse, type OpsDashboardResponse, type ProgressSnapshot, type StudentResponse } from "@exam/shared";
+import { createApiClient, type GradingContextResponse, type LiveDashboardResponse, type OpsDashboardResponse, type ProgressSnapshot, type StudentResponse } from "@exam/shared";
 import { auditMock, claimMock, itemReference, liveDashboardMock, opsDashboardMock, progressMock, resultsMock, submitMock } from "./mock";
 import type { AuditVerification, ResultsPayload } from "./types";
 
@@ -17,6 +17,23 @@ export async function claimResponse(examId: string, itemId: string, graderId: st
 export async function submitGrade(responseId: string, graderId: string, score: number): Promise<{ ok: boolean; next?: StudentResponse }> {
   if (isMockMode) return submitMock(responseId, graderId, score);
   return realClient.submit({ responseId, graderId, score });
+}
+
+export async function getGradingContext(): Promise<GradingContextResponse> {
+  if (isMockMode) {
+    return {
+      queues: [{
+        exam: { id: itemReference.examId, subject: "Mathematics A", code: "635", phase: "first", examDate: "2026-06-25" },
+        item: itemReference,
+        pending: 286,
+      }],
+    };
+  }
+  return realClient.gradingContext();
+}
+
+export function getScanUrl(key: string): string {
+  return `${API_BASE}/api/scan?${new URLSearchParams({ key })}`;
 }
 
 export async function getProgress(examId: string): Promise<ProgressSnapshot> {

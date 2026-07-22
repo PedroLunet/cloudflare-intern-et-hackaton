@@ -45,9 +45,20 @@ async function routeReadOnlyApis(page: Page) {
   await page.route("**/api/audit/verify", (route) => route.fulfill({ json: { head: "a".repeat(64), valid: true, count: 42 } }));
 }
 
+async function routeGradingContext(page: Page) {
+  await page.route("**/api/grade/context", (route) => route.fulfill({ json: {
+    queues: [{
+      exam: { id: "exam-mat-a-2026", subject: "Mathematics A", code: "635", phase: "first", examDate: "2026-06-25" },
+      item: { id: "item-mat-3", examId: "exam-mat-a-2026", number: 3, maxScore: 10, rubric: "Apply the published rubric.", anchors: [] },
+      pending: 286,
+    }],
+  } }));
+}
+
 test("claims and submits a score with the production API contract", async ({ page }) => {
   let claimBody: unknown;
   let submitBody: unknown;
+  await routeGradingContext(page);
   await page.route("**/api/grade/claim", async (route) => {
     claimBody = route.request().postDataJSON();
     await route.fulfill({ json: { response } });
@@ -127,6 +138,7 @@ test("all routes fit desktop and mobile viewports", async ({ page }) => {
     window.turnstile = { render: () => "widget", remove() {} };
   });
   await routeReadOnlyApis(page);
+  await routeGradingContext(page);
 
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);

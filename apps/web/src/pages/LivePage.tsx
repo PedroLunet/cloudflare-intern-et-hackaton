@@ -3,7 +3,7 @@ import { Button } from "@cloudflare/kumo/components/button";
 import { Tabs } from "@cloudflare/kumo/components/tabs";
 import { CheckCircleIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
-import { getLiveDashboard, itemReference, subscribeToProgress, verifyAudit } from "../api";
+import { getLiveDashboard, subscribeToProgress, verifyAudit } from "../api";
 import type { AuditVerification } from "../api";
 import { Badge, PageHeader, ProgressBar } from "../components/Primitives";
 
@@ -19,24 +19,40 @@ export function LivePage() {
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    let stopped = false;
+    let unsubscribe = () => {};
     setProgressError("");
     setDashboardError(false);
     setAuditError(false);
     setConnection("connecting");
-    void getLiveDashboard().then(setDashboard).catch(() => setDashboardError(true));
-    const unsubscribe = subscribeToProgress(
-      itemReference.examId,
-      (snapshot) => {
-        setProgress(snapshot);
-        setProgressError("");
-      },
-      setConnection,
-      (error) => setProgressError(error.message),
-    );
+    void getLiveDashboard().then((nextDashboard) => {
+      if (stopped) return;
+      setDashboard(nextDashboard);
+      const activeExam = nextDashboard.byExam[0];
+      if (!activeExam) {
+        setProgressError("No active examination is available.");
+        return;
+      }
+      unsubscribe = subscribeToProgress(
+        activeExam.id,
+        (snapshot) => {
+          setProgress(snapshot);
+          setProgressError("");
+        },
+        setConnection,
+        (error) => setProgressError(error.message),
+      );
+    }).catch(() => {
+      setDashboardError(true);
+      setProgressError("Unable to load the active examination.");
+    });
     void verifyAudit()
       .then(setAudit)
       .catch(() => setAuditError(true));
-    return unsubscribe;
+    return () => {
+      stopped = true;
+      unsubscribe();
+    };
   }, [reloadKey]);
 
   if (!progress) {
@@ -59,7 +75,7 @@ export function LivePage() {
   const remaining = Math.max(0, progress.total - progress.graded);
   const lastUpdate = new Date(progress.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const rows = breakdown === "subjects" ? dashboard?.byExam ?? [] : dashboard?.byRegion ?? [];
-  const activeExam = dashboard?.byExam.find((exam) => exam.id === itemReference.examId);
+  const activeExam = dashboard?.byExam.find((exam) => exam.id === progress.examId);
   const conflictRate = progress.graded ? (progress.conflicts / progress.graded) * 100 : 0;
 
   return (

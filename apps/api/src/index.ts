@@ -2,6 +2,7 @@ import {
   auditVerifyResponseSchema,
   gradeClaimRequestSchema,
   gradeSubmitRequestSchema,
+  gradingContextResponseSchema,
   liveDashboardResponseSchema,
   opsDashboardResponseSchema,
   progressRequestSchema,
@@ -117,6 +118,20 @@ interface ResultPaperRow {
   examId: string;
 }
 
+interface GradingContextRow {
+  examId: string;
+  subject: string;
+  code: string;
+  phase: string;
+  examDate: string;
+  itemId: string;
+  itemNumber: number;
+  maxScore: number;
+  rubric: string;
+  anchors: string;
+  pending: number;
+}
+
 class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -134,6 +149,7 @@ app.use("/api/progress", requireAccess);
 app.use("/api/live", requireAccess);
 app.use("/api/ops", requireAccess);
 app.use("/api/ws", requireAccess);
+app.use("/api/scan", requireAccess);
 app.use("/api/publish", requireAccess);
 app.use("/api/audit/*", requireAccess);
 
@@ -311,6 +327,39 @@ app.post("/api/ingest", async (c) => {
     const message = error instanceof Error ? error.message : "ingestion failed";
     throw new ApiError(message.includes("required") ? 400 : 500, message);
   }
+});
+
+app.get("/api/grade/context", async (c) => {
+  if (!c.env.DB) throw new ApiError(503, "D1 is not provisioned");
+  const result = await c.env.DB.prepare(
+    `SELECT e.id AS examId, e.subject, e.code, e.phase, e.examDate,
+       i.id AS itemId, i.number AS itemNumber, i.maxScore, i.rubric, i.anchors,
+       SUM(CASE WHEN r.status IN ('pending', 'double') THEN 1 ELSE 0 END) AS pending
+     FROM items i
+     JOIN exams e ON e.id = i.examId
+     LEFT JOIN responses r ON r.itemId = i.id
+     GROUP BY e.id, e.subject, e.code, e.phase, e.examDate, i.id, i.number, i.maxScore, i.rubric, i.anchors
+     ORDER BY e.examDate DESC, e.code, i.number`,
+  ).all<GradingContextRow>();
+  const queues = (result.results ?? []).map((row) => ({
+    exam: {
+      id: row.examId,
+      subject: row.subject,
+      code: row.code,
+      phase: row.phase,
+      examDate: row.examDate,
+    },
+    item: {
+      id: row.itemId,
+      examId: row.examId,
+      number: Number(row.itemNumber),
+      maxScore: Number(row.maxScore),
+      rubric: row.rubric,
+      anchors: JSON.parse(row.anchors) as unknown,
+    },
+    pending: Number(row.pending),
+  }));
+  return c.json(gradingContextResponseSchema.parse({ queues }));
 });
 
 app.post("/api/grade/claim", async (c) => {
@@ -552,6 +601,20 @@ app.get("/api/ws", async (c) => {
       { headers: c.req.raw.headers },
     ),
   );
+});
+
+app.get("/api/scan", async (c) => {
+  const key = c.req.query("key");
+  if (!key) throw new ApiError(400, "scan key is required");
+  const object = await c.env.SCANS?.get(key);
+  if (!object) throw new ApiError(404, "scan is not available");
+  return new Response(object.body, {
+    headers: {
+      "cache-control": "private, no-store",
+      "content-type": object.httpMetadata?.contentType ?? "application/octet-stream",
+      "x-content-type-options": "nosniff",
+    },
+  });
 });
 
 app.post("/api/publish", async (c) => {
