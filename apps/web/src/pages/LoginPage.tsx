@@ -101,7 +101,6 @@ export function LoginPage() {
                 >
                   <span className="ico">{option.icon}</span>
                   <span className="name">{option.name}</span>
-                  <span className="desc">{option.desc}</span>
                 </button>
               ))}
             </div>
